@@ -29,5 +29,7 @@ urlpatterns = [
     path('renovar_paquete/', renovar_paquete, name='renovar_paquete'),
     path("relacionar_alumnos/", relacionar_alumnos, name="relacionar_alumnos"),    
     path("obtener_relacionados/", obtener_relacionados, name="obtener_relacionados"),
-    path('cambiar_turnos_paquete/', cambiar_turnos_paquete, name='cambiar_turnos_paquete')
+    path('cambiar_turnos_paquete/', cambiar_turnos_paquete, name='cambiar_turnos_paquete'),
+    path('obtener_ubicacion/', obtener_ubicacion, name='obtener_ubicacion'),
+    path('api/v1/sucursales/ubicacion/', obtener_ubicacion, name='api_v1_ubicacion'),
 ]
