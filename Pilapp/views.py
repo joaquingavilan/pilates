@@ -2815,14 +2815,10 @@ def guardar_registro_personalizado(request):
 def obtener_ubicacion(request):
     """
     POST o GET /obtener_ubicacion/ o /api/v1/sucursales/ubicacion/
-    Devuelve la ubicación de Espacio 545 con metadatos para auto-envío de WhatsApp pin.
+    Devuelve la ubicación y dirección de Espacio 545.
     """
     return JsonResponse({
-        "_send_location": {
-            "latitude": -25.2958264,
-            "longitude": -57.6374746,
-            "name": "Espacio 545",
-            "address": "Avenida Blas Garay entre México y Paraguarí, Asunción"
-        },
+        "direccion": "Avenida Blas Garay (Cuarta Proyectada) entre México y Paraguarí, Asunción. Barrio General Díaz.",
+        "google_maps": "https://maps.app.goo.gl/xp4iYmajzRCujGpKA",
         "mensaje": "Estamos sobre la avenida Blas Garay (Cuarta Proyectada), entre México y Paraguarí, Asunción. Barrio General Diaz. Google Maps: https://maps.app.goo.gl/xp4iYmajzRCujGpKA"
     })
