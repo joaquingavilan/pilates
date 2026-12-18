@@ -10,3 +10,5 @@ patch*.py
 fix*.py
 test*.py
 append*.py
+!Pilapp/tests/
+!Pilapp/tests/test_*.py
