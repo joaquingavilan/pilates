@@ -5,6 +5,7 @@ urlpatterns = [
     # Dashboard
     path('', views_panel.panel_dashboard, name='panel_dashboard'),
     path('negocio/', views_panel.panel_negocio_seleccionar, name='panel_negocio_seleccionar'),
+    path('configuracion/', views_panel.panel_configuracion, name='panel_configuracion'),
     
     # Calendario
     path('calendario/', views_panel.panel_calendario, name='panel_calendario'),

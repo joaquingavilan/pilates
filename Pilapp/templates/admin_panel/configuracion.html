@@ -1,0 +1,136 @@
+{% extends 'admin_panel/base.html' %}
+
+{% block title %}Configuración{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-gear me-2"></i>Configuración de {{ negocio.nombre }}</h2>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header fw-bold">Datos del negocio</div>
+    <div class="card-body">
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="negocio">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="id_nombre">Nombre</label>
+                    <input type="text" name="nombre" id="id_nombre" class="form-control" value="{{ negocio.nombre }}" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="id_whatsapp">WhatsApp</label>
+                    <input type="text" name="whatsapp_numero" id="id_whatsapp" class="form-control" value="{{ negocio.whatsapp_numero }}" placeholder="Ej: 595981123456">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="id_direccion">Dirección</label>
+                    <input type="text" name="direccion" id="id_direccion" class="form-control" value="{{ negocio.direccion }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="id_maps">Link de Google Maps</label>
+                    <input type="url" name="google_maps_url" id="id_maps" class="form-control" value="{{ negocio.google_maps_url }}">
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="id_mensaje">Mensaje de ubicación (lo que responde el bot)</label>
+                    <textarea name="mensaje_ubicacion" id="id_mensaje" class="form-control" rows="2">{{ negocio.mensaje_ubicacion }}</textarea>
+                </div>
+                <div class="col-12">
+                    <label class="form-label d-block">Días con clases</label>
+                    {% for numero, nombre in dias_semana %}
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" name="dias" value="{{ numero }}" id="dia_{{ numero }}" {% if numero in dias_activos %}checked{% endif %}>
+                        <label class="form-check-label" for="dia_{{ numero }}">{{ nombre }}</label>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary mt-3">Guardar datos</button>
+        </form>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header fw-bold">Disciplinas</div>
+            <div class="card-body">
+                <div class="alert alert-info py-2" style="font-size: 0.95rem;">
+                    <i class="bi bi-info-circle me-2"></i>El cupo es la cantidad de alumnos por clase de esa disciplina.
+                </div>
+                <table class="table align-middle">
+                    <thead><tr><th>Nombre</th><th style="width: 6rem;">Cupo</th><th class="text-end">Acciones</th></tr></thead>
+                    <tbody>
+                        {% for d in disciplinas %}
+                        <tr>
+                            <td colspan="3" class="p-0">
+                                <div class="d-flex gap-2 align-items-center py-2">
+                                    <form method="post" class="d-flex gap-2 flex-grow-1">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="accion" value="disciplina_editar">
+                                        <input type="hidden" name="id" value="{{ d.pk }}">
+                                        <input type="text" name="nombre" class="form-control form-control-sm" value="{{ d.nombre }}" aria-label="Nombre de {{ d.nombre }}" required>
+                                        <input type="number" name="cupo" class="form-control form-control-sm" style="width: 6rem;" min="1" value="{{ d.cupo }}" aria-label="Cupo de {{ d.nombre }}" required>
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" title="Guardar"><i class="bi bi-check-lg"></i></button>
+                                    </form>
+                                    <form method="post" onsubmit="return confirm('¿Eliminar la disciplina {{ d.nombre }}?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="accion" value="disciplina_eliminar">
+                                        <input type="hidden" name="id" value="{{ d.pk }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="3" class="text-muted">Todavía no hay disciplinas.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <form method="post" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="disciplina_crear">
+                    <input type="text" name="nombre" class="form-control form-control-sm" placeholder="Nueva disciplina" aria-label="Nombre de la nueva disciplina" required>
+                    <input type="number" name="cupo" class="form-control form-control-sm" style="width: 6rem;" min="1" placeholder="Cupo" aria-label="Cupo de la nueva disciplina" required>
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Agregar</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header fw-bold">Paquetes y precios</div>
+            <div class="card-body">
+                <table class="table align-middle">
+                    <thead><tr><th>Clases</th><th>Precio (Gs.)</th><th class="text-end">Acciones</th></tr></thead>
+                    <tbody>
+                        {% for p in paquetes %}
+                        <tr>
+                            <td colspan="3" class="p-0">
+                                <form method="post" class="d-flex gap-2 align-items-center py-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="accion" value="paquete_editar">
+                                    <input type="hidden" name="id" value="{{ p.pk }}">
+                                    <input type="number" name="cantidad_clases" class="form-control form-control-sm" style="width: 6rem;" min="1" value="{{ p.cantidad_clases }}" aria-label="Clases del paquete" required>
+                                    <input type="number" name="costo" class="form-control form-control-sm" min="1" step="1" value="{{ p.costo|floatformat:0 }}" aria-label="Precio del paquete de {{ p.cantidad_clases }} clases" required>
+                                    <button type="submit" class="btn btn-sm btn-outline-primary" title="Guardar"><i class="bi bi-check-lg"></i></button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="3" class="text-muted">Todavía no hay paquetes.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <form method="post" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="paquete_crear">
+                    <input type="number" name="cantidad_clases" class="form-control form-control-sm" style="width: 6rem;" min="1" placeholder="Clases" aria-label="Clases del nuevo paquete" required>
+                    <input type="number" name="costo" class="form-control form-control-sm" min="1" step="1" placeholder="Precio" aria-label="Precio del nuevo paquete" required>
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Agregar</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -5,13 +5,16 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
 from Pilapp.models import Persona
-from Pilapp.tests.base import API_KEY, AUTH, dar_membresia
+from Pilapp.tests.base import API_KEY, AUTH, dar_membresia, negocio_de_prueba
 
 ALTA = {"nombre": "X", "apellido": "Y", "telefono": "1", "hora_turno": "18:00", "fecha": "2027-01-04"}
 
 
 @override_settings(DJANGO_API_KEY=API_KEY)
 class ApiKeyTests(TestCase):
+    def setUp(self):
+        negocio_de_prueba()
+
     def post(self, url, **headers):
         return self.client.post(url, json.dumps(ALTA), content_type="application/json", **headers)
 

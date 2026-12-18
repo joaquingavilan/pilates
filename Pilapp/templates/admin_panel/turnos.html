@@ -38,10 +38,11 @@
                          data-turno-id="{{ turno.id_turno }}"
                          data-turno-dia="{{ turno.dia }}"
                          data-turno-hora="{{ turno.horario|time:'H:i' }}"
-                         data-turno-ocupados="{{ turno.ocupados }}">
+                         data-turno-ocupados="{{ turno.ocupados }}"
+                            data-turno-cupo="{{ turno.cupo }}">
                         <span>{{ turno.horario|time:"H:i" }}</span>
                         <span class="badge bg-{{ turno.estado_color }}">
-                            {{ turno.ocupados }}/4
+                            {{ turno.ocupados }}/{{ turno.cupo }}
                         </span>
                     </div>
                     {% endfor %}
@@ -95,6 +96,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const turnoDia = button.dataset.turnoDia;
         const turnoHora = button.dataset.turnoHora;
         const ocupados = button.dataset.turnoOcupados;
+        const cupo = button.dataset.turnoCupo;
 
         document.getElementById('modalTitulo').textContent = `${turnoDia} ${turnoHora}`;
         document.getElementById('formEliminarTurno').action = `/panel/turnos/${turnoId}/eliminar/`;
@@ -108,7 +110,7 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(response => response.json())
             .then(data => {
                 let html = `
-                    <p><strong>Ocupación:</strong> ${ocupados}/4 alumnos</p>
+                    <p><strong>Ocupación:</strong> ${ocupados}/${cupo} alumnos</p>
                     <hr>
                 `;
 

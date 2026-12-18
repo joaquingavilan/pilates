@@ -142,9 +142,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                      data-bs-toggle="modal"
                      data-bs-target="#modalClase"
                      data-clase-id="${info.id}"
-                     data-inscriptos="${info.total}">
+                     data-inscriptos="${info.total}"
+                     data-cupo="${info.cupo}">
                      
-                     <strong>${info.total}/4</strong>
+                     <strong>${info.total}/${info.cupo}</strong>
                      ${info.disciplina === 'MAT' ? '<br><span class="badge" style="background-color: #0ea5e9; font-size: 0.65rem; margin-top: 2px;">MAT</span>' : ''}
                 </div>`;
             }
@@ -166,6 +167,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const button = event.relatedTarget;
         const claseId = button.dataset.claseId;
         const inscriptos = button.dataset.inscriptos;
+        const cupo = button.dataset.cupo;
 
         document.getElementById('modalTitulo').textContent = `Clase #${claseId}`;
         document.getElementById('modalVerDetalle').href = `/panel/clases/${claseId}/`;
@@ -173,7 +175,7 @@ document.addEventListener('DOMContentLoaded', function() {
         fetch(`/panel/api/clase/${claseId}/alumnos/`)
             .then(r => r.json())
             .then(data => {
-                let html = `<p><strong>Inscriptos:</strong> ${inscriptos}/4</p>`;
+                let html = `<p><strong>Inscriptos:</strong> ${inscriptos}/${cupo}</p>`;
                 if (data.alumnos?.length > 0) {
                     html += '<ul class="list-group">';
                     data.alumnos.forEach(a => {

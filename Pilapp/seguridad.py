@@ -84,10 +84,19 @@ def _iguales(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+def negocio_de_la_api():
+    """Hasta A6 la clave de la API es una sola y atiende al único negocio activo."""
+    from .models import Negocio
+
+    negocios = list(Negocio.objects.filter(activo=True)[:2])
+    return negocios[0] if len(negocios) == 1 else None
+
+
 def requiere_api_key(view):
     """La API del bot exige `Authorization: Bearer <DJANGO_API_KEY>`.
 
     Sin clave configurada responde 503: nunca queda abierta por omisión.
+    Deja en `request.negocio` el negocio que atiende la API.
     """
 
     @wraps(view)
@@ -99,6 +108,9 @@ def requiere_api_key(view):
         tipo, _, recibido = encabezado.partition(" ")
         if tipo.lower() != "bearer" or not recibido or not _iguales(recibido.strip(), clave):
             return JsonResponse({"error": "No autorizado"}, status=401)
+        request.negocio = negocio_de_la_api()
+        if request.negocio is None:
+            return JsonResponse({"error": "API sin negocio configurado"}, status=503)
         return view(request, *args, **kwargs)
 
     return envoltura

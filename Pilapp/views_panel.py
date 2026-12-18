@@ -130,24 +130,27 @@ def api_calendario(request):
     else:
         fecha_ref = timezone.localdate()
 
-    # Si es domingo, usar el lunes de la PRÓXIMA semana
+    # Lunes a sábado; el domingo se muestra solo si el negocio tiene clases ese día.
+    con_domingo = 6 in request.negocio.dias_con_clases
+    cantidad_dias = 7 if con_domingo else 6
+
+    # Si es domingo y no hay clases ese día, usar el lunes de la PRÓXIMA semana
     dia_semana = fecha_ref.weekday()
-    if dia_semana == 6:  # Domingo
+    if dia_semana == 6 and not con_domingo:
         inicio_semana = fecha_ref + timedelta(days=1)
     else:
         inicio_semana = fecha_ref - timedelta(days=dia_semana)
     
-    fin_semana = inicio_semana + timedelta(days=5)  # Sábado
+    fin_semana = inicio_semana + timedelta(days=cantidad_dias - 1)
 
-    # Días (lunes a sábado = 6 días)
     dias = [
         (inicio_semana + timedelta(days=i)).isoformat()
-        for i in range(6)
+        for i in range(cantidad_dias)
     ]
 
     # Horarios
     horarios = list(
-        Turno.objects.values_list("horario", flat=True)
+        Turno.objects.del_negocio(request.negocio).values_list("horario", flat=True)
         .distinct()
         .order_by("horario")
     )
@@ -191,7 +194,7 @@ def api_calendario(request):
         f = clase.fecha.isoformat()
         total = conteo[clase.id_clase]["reg"] + conteo[clase.id_clase]["ocas"]
 
-        if total >= 4:
+        if total >= clase.cupo:
             color = "lleno"
         elif total >= 2:
             color = "parcial"
@@ -201,6 +204,7 @@ def api_calendario(request):
         clases_dict[h][f] = {
             "id": clase.id_clase,
             "total": total,
+            "cupo": clase.cupo,
             "color": color,
             "disciplina": clase.id_turno.disciplina,
         }
@@ -352,8 +356,8 @@ def panel_alumno_crear(request):
     from .views import registrar_alumno_datos
     from django.db import transaction
     
-    paquetes = Paquete.objects.all().order_by('cantidad_clases')
-    turnos = Turno.objects.all().order_by('dia', 'horario')
+    paquetes = Paquete.objects.del_negocio(request.negocio).order_by('cantidad_clases')
+    turnos = Turno.objects.del_negocio(request.negocio).order_by('dia', 'horario')
     
     dias_orden = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     turnos_reformer = {dia: [] for dia in dias_orden}
@@ -414,7 +418,7 @@ def panel_alumno_crear(request):
                     "fecha_inicio": fecha_inicio
                 }
                 
-                registrar_alumno_datos(data)
+                registrar_alumno_datos(data, request.negocio)
                 
                 persona_creada = Persona.objects.filter(nombre=nombre, apellido=apellido, telefono=telefono).order_by('-id_persona').first()
                 if not persona_creada:
@@ -521,7 +525,7 @@ def panel_alumno_paquete_editar(request, id_alumno, id_alumno_paquete):
         # Actualizar tipo de paquete si se envió
         if nuevo_id_paquete and str(nuevo_id_paquete).isdigit():
             try:
-                paquete_obj = Paquete.objects.get(id_paquete=nuevo_id_paquete)
+                paquete_obj = Paquete.objects.del_negocio(request.negocio).get(id_paquete=nuevo_id_paquete)
                 paquete.id_paquete = paquete_obj
             except Paquete.DoesNotExist:
                 pass
@@ -560,7 +564,7 @@ def panel_alumno_paquete_renovar(request, id_alumno):
             "turnos_nuevos": [] # No se agregan turnos nuevos desde acá, solo se mantienen los que tiene
         }
         
-        resultado = renovar_paquete_datos(data)
+        resultado = renovar_paquete_datos(data, request.negocio)
         
         if "errores" in resultado:
             for error in resultado["errores"]:
@@ -637,7 +641,7 @@ def panel_alumno_clase_crear(request, id_alumno):
             
             # Buscar el turno correspondiente
             try:
-                turno_obj = Turno.objects.get(dia=nombre_dia, horario=horario)
+                turno_obj = Turno.objects.del_negocio(request.negocio).get(dia=nombre_dia, horario=horario)
             except Turno.DoesNotExist:
                 messages.error(request, f"No existe un turno habilitado los {nombre_dia} a las {horario}.")
                 return redirect("panel_alumno_detalle", id_alumno=id_alumno)
@@ -653,7 +657,7 @@ def panel_alumno_clase_crear(request, id_alumno):
                 )
                 
                 # Validar cupo usando el cálculo dinámico (ignora cancelados y feriados)
-                if clase_destino.obtener_total_inscriptos >= 4:
+                if clase_destino.obtener_total_inscriptos >= clase_destino.cupo:
                     messages.error(request, f"No hay cupo disponible para el {fecha_str} a las {horario}.")
                     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
                     
@@ -773,7 +777,7 @@ def panel_alumno_editar_turnos(request, id_alumno):
         messages.error(request, "La alumna no tiene un paquete activo al cual editarle los turnos.")
         return redirect("panel_alumno_detalle", id_alumno=id_alumno)
         
-    turnos = Turno.objects.all().order_by('dia', 'horario')
+    turnos = Turno.objects.del_negocio(request.negocio).order_by('dia', 'horario')
     
     dias_orden = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     turnos_reformer = {dia: [] for dia in dias_orden}
@@ -911,10 +915,10 @@ def panel_alumno_detalle(request, id_alumno):
 
     # Horarios únicos disponibles para el dropdown de reprogramar
     from .models import Turno, Paquete
-    horarios_disponibles = sorted(list(set(t.horario.strftime('%H:%M') for t in Turno.objects.all())))
+    horarios_disponibles = sorted(list(set(t.horario.strftime('%H:%M') for t in Turno.objects.del_negocio(request.negocio))))
     
     # Todos los paquetes disponibles para actualizar
-    lista_paquetes = Paquete.objects.all().order_by('cantidad_clases')
+    lista_paquetes = Paquete.objects.del_negocio(request.negocio).order_by('cantidad_clases')
 
     return render(request, 'admin_panel/alumnos/detalle.html', {
         'alumno': alumno,
@@ -1033,7 +1037,7 @@ def panel_turnos(request):
     from .models import AlumnoPaqueteTurno
     
     disciplina_activa = request.GET.get('disciplina', 'Reformer')
-    turnos = Turno.objects.filter(disciplina=disciplina_activa).order_by('dia', 'horario')
+    turnos = Turno.objects.del_negocio(request.negocio).filter(disciplina=disciplina_activa).order_by('dia', 'horario')
     
     # Contar alumnos por turno (solo paquetes activos)
     conteo = {}
@@ -1047,17 +1051,17 @@ def panel_turnos(request):
     # Agregar conteo a cada turno
     for turno in turnos:
         turno.ocupados = conteo.get(turno.id_turno, 0)
-        # Colores: 0=rojo, 1-3=amarillo, 4=verde
+        # Colores: 0=rojo, algunos=amarillo, cupo completo=verde
         if turno.ocupados == 0:
             turno.estado_color = 'danger'  # rojo
-        elif turno.ocupados >= 4:
+        elif turno.ocupados >= turno.cupo:
             turno.estado_color = 'success'  # verde
         else:
             turno.estado_color = 'warning'  # amarillo
     
     # Agrupar por día
     turnos_por_dia = {}
-    orden_dias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+    orden_dias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
     
     for turno in turnos:
         turnos_por_dia.setdefault(turno.dia, []).append(turno)
@@ -2765,3 +2769,108 @@ def panel_negocio_seleccionar(request):
             return redirect("panel_dashboard")
         return render(request, "registration/elegir_negocio.html", {"error": True}, status=400)
     return render(request, "registration/elegir_negocio.html")
+
+
+DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+
+def _es_admin_del_negocio(request):
+    return any(m.negocio_id == request.negocio.pk and m.es_administrador for m in request.membresias)
+
+
+def _entero_positivo(valor):
+    try:
+        numero = int(valor)
+    except (TypeError, ValueError):
+        return None
+    return numero if numero > 0 else None
+
+
+@require_http_methods(["GET", "POST"])
+def panel_configuracion(request):
+    """Datos del negocio, disciplinas (con su cupo) y paquetes. Solo administradores del negocio."""
+    from .models import Disciplina, Paquete, Turno
+
+    negocio = request.negocio
+    if not _es_admin_del_negocio(request):
+        return HttpResponse("Solo un administrador del negocio puede cambiar la configuración.", status=403)
+
+    if request.method == "POST":
+        accion = request.POST.get("accion")
+        datos = request.POST
+
+        if accion == "negocio":
+            nombre = datos.get("nombre", "").strip()
+            if not nombre:
+                messages.error(request, "El nombre del negocio es obligatorio.")
+                return redirect("panel_configuracion")
+            negocio.nombre = nombre
+            negocio.whatsapp_numero = datos.get("whatsapp_numero", "").strip()
+            negocio.direccion = datos.get("direccion", "").strip()
+            negocio.google_maps_url = datos.get("google_maps_url", "").strip()
+            negocio.mensaje_ubicacion = datos.get("mensaje_ubicacion", "").strip()
+            dias = sorted({int(d) for d in datos.getlist("dias") if d.isdigit() and int(d) <= 6})
+            negocio.dias_atencion = ",".join(str(d) for d in dias)
+            negocio.save()
+            messages.success(request, "Datos del negocio guardados.")
+
+        elif accion == "disciplina_crear":
+            nombre, cupo = datos.get("nombre", "").strip(), _entero_positivo(datos.get("cupo"))
+            if not nombre or cupo is None:
+                messages.error(request, "Indicá el nombre y un cupo mayor a 0.")
+            elif Disciplina.objects.del_negocio(negocio).filter(nombre__iexact=nombre).exists():
+                messages.error(request, f"Ya existe la disciplina {nombre}.")
+            else:
+                orden = Disciplina.objects.del_negocio(negocio).count() + 1
+                Disciplina.objects.create(negocio=negocio, nombre=nombre, cupo=cupo, orden=orden)
+                messages.success(request, f"Disciplina {nombre} agregada.")
+
+        elif accion == "disciplina_editar":
+            disciplina = get_object_or_404(Disciplina.objects.del_negocio(negocio), pk=datos.get("id"))
+            nombre, cupo = datos.get("nombre", "").strip(), _entero_positivo(datos.get("cupo"))
+            if not nombre or cupo is None:
+                messages.error(request, "Indicá el nombre y un cupo mayor a 0.")
+            elif Disciplina.objects.del_negocio(negocio).filter(nombre__iexact=nombre).exclude(pk=disciplina.pk).exists():
+                messages.error(request, f"Ya existe la disciplina {nombre}.")
+            else:
+                with transaction.atomic():
+                    # Los turnos guardan el nombre de su disciplina: se renombran juntos.
+                    Turno.objects.del_negocio(negocio).filter(disciplina=disciplina.nombre).update(disciplina=nombre)
+                    disciplina.nombre, disciplina.cupo = nombre, cupo
+                    disciplina.save()
+                messages.success(request, f"Disciplina {nombre} guardada.")
+
+        elif accion == "disciplina_eliminar":
+            disciplina = get_object_or_404(Disciplina.objects.del_negocio(negocio), pk=datos.get("id"))
+            if Turno.objects.del_negocio(negocio).filter(disciplina=disciplina.nombre).exists():
+                messages.error(request, f"{disciplina.nombre} tiene turnos: eliminá o cambiá esos turnos primero.")
+            else:
+                disciplina.delete()
+                messages.success(request, f"Disciplina {disciplina.nombre} eliminada.")
+
+        elif accion in ("paquete_crear", "paquete_editar"):
+            cantidad, costo = _entero_positivo(datos.get("cantidad_clases")), _entero_positivo(datos.get("costo"))
+            if cantidad is None or costo is None:
+                messages.error(request, "Indicá la cantidad de clases y el precio (mayores a 0).")
+                return redirect("panel_configuracion")
+            paquetes = Paquete.objects.del_negocio(negocio)
+            if accion == "paquete_crear":
+                paquete = Paquete(negocio=negocio)
+            else:
+                paquete = get_object_or_404(paquetes, pk=datos.get("id"))
+            if paquetes.filter(cantidad_clases=cantidad).exclude(pk=paquete.pk).exists():
+                messages.error(request, f"Ya existe un paquete de {cantidad} clases.")
+            else:
+                paquete.cantidad_clases, paquete.costo = cantidad, costo
+                paquete.save()
+                messages.success(request, f"Paquete de {cantidad} clases guardado.")
+
+        return redirect("panel_configuracion")
+
+    return render(request, "admin_panel/configuracion.html", {
+        "negocio": negocio,
+        "dias_semana": list(enumerate(DIAS_SEMANA)),
+        "dias_activos": negocio.dias_con_clases,
+        "disciplinas": Disciplina.objects.del_negocio(negocio),
+        "paquetes": Paquete.objects.del_negocio(negocio).order_by("cantidad_clases"),
+    })

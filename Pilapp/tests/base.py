@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 
 from Pilapp.models import (
     Alumno, AlumnoClase, AlumnoClaseOcasional, AlumnoPaquete, AlumnoPaqueteTurno,
-    Clase, Instructor, MembresiaNegocio, Negocio, Paquete, Persona, Turno,
+    Clase, Disciplina, Instructor, MembresiaNegocio, Negocio, Paquete, Persona, Turno,
 )
 
 # Lunes de referencia, siempre en el futuro respecto de los datos de prueba.
@@ -18,7 +18,13 @@ AUTH = {"HTTP_AUTHORIZATION": f"Bearer {API_KEY}"}
 
 
 def negocio_de_prueba():
-    return Negocio.objects.filter(slug="tupilates").first() or Negocio.objects.create(nombre="TuPilates", slug="tupilates")
+    """TuPilates con su configuración actual: Reformer y MAT con cupo 4, de lunes a sábado."""
+    negocio = Negocio.objects.filter(slug="tupilates").first()
+    if negocio is None:
+        negocio = Negocio.objects.create(nombre="TuPilates", slug="tupilates", dias_atencion="0,1,2,3,4,5")
+        Disciplina.objects.create(negocio=negocio, nombre="Reformer", cupo=4, orden=1)
+        Disciplina.objects.create(negocio=negocio, nombre="MAT", cupo=4, orden=2)
+    return negocio
 
 
 def dar_membresia(usuario, negocio=None, **campos):
@@ -36,12 +42,13 @@ class BaseAPITest(TestCase):
     def setUpTestData(cls):
         persona = Persona.objects.create(nombre="Ana", apellido="Profe")
         cls.instructora = Instructor.objects.create(id_persona=persona)
-        cls.lunes_08 = Turno.objects.create(dia="Lunes", horario=time(8, 0))
-        cls.lunes_18 = Turno.objects.create(dia="Lunes", horario=time(18, 0))
-        cls.lunes_19_mat = Turno.objects.create(dia="Lunes", horario=time(19, 0), disciplina="MAT")
-        cls.martes_18 = Turno.objects.create(dia="Martes", horario=time(18, 0))
-        cls.p4 = Paquete.objects.create(cantidad_clases=4, costo=180000)
-        cls.p8 = Paquete.objects.create(cantidad_clases=8, costo=340000)
+        cls.negocio = n = negocio_de_prueba()
+        cls.lunes_08 = Turno.objects.create(negocio=n, dia="Lunes", horario=time(8, 0), disciplina="Reformer")
+        cls.lunes_18 = Turno.objects.create(negocio=n, dia="Lunes", horario=time(18, 0), disciplina="Reformer")
+        cls.lunes_19_mat = Turno.objects.create(negocio=n, dia="Lunes", horario=time(19, 0), disciplina="MAT")
+        cls.martes_18 = Turno.objects.create(negocio=n, dia="Martes", horario=time(18, 0), disciplina="Reformer")
+        cls.p4 = Paquete.objects.create(negocio=n, cantidad_clases=4, costo=180000)
+        cls.p8 = Paquete.objects.create(negocio=n, cantidad_clases=8, costo=340000)
 
     def post(self, url, data):
         return self.client.post(url, json.dumps(data), content_type="application/json", **AUTH)
