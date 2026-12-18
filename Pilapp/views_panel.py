@@ -1,5 +1,5 @@
 from django.conf import settings
-from .seguridad import es_token_profe, es_token_reemplazo
+from .seguridad import es_token_profe, es_token_reemplazo, seleccionar_negocio
 import json
 #imports de python
 import time 
@@ -2755,3 +2755,13 @@ def panel_gasto_eliminar(request, id_gasto):
     gasto.delete()
     messages.success(request, "Gasto eliminado.")
     return redirect(f"/panel/gastos/?mes={mes_redirect}")
+
+
+@require_http_methods(["GET", "POST"])
+def panel_negocio_seleccionar(request):
+    """Elegir el negocio activo cuando el usuario opera más de uno."""
+    if request.method == "POST":
+        if seleccionar_negocio(request, request.POST.get("negocio")):
+            return redirect("panel_dashboard")
+        return render(request, "registration/elegir_negocio.html", {"error": True}, status=400)
+    return render(request, "registration/elegir_negocio.html")

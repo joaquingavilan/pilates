@@ -23,3 +23,22 @@ class FeriadoAdmin(admin.ModelAdmin):
     list_display = ('fecha', 'descripcion')
     search_fields = ('fecha', 'descripcion')
 admin.site.register(ReemplazoDia)
+
+
+class MembresiaNegocioInline(admin.TabularInline):
+    model = MembresiaNegocio
+    extra = 0
+    autocomplete_fields = ('usuario',)
+
+
+@admin.register(Negocio)
+class NegocioAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'slug', 'activo')
+    search_fields = ('nombre', 'slug')
+    inlines = [MembresiaNegocioInline]
+
+
+@admin.register(MembresiaNegocio)
+class MembresiaNegocioAdmin(admin.ModelAdmin):
+    list_display = ('usuario', 'negocio', 'activa', 'es_administrador')
+    list_filter = ('negocio', 'activa')

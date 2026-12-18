@@ -82,6 +82,9 @@ LOGOUT_REDIRECT_URL = "login"
 # Clave que el servidor MCP envía como "Authorization: Bearer <clave>". Sin clave, la API responde 503.
 DJANGO_API_KEY = os.environ.get("DJANGO_API_KEY", "")
 
+# Mientras esté apagado solo puede existir un negocio (TuPilates).
+MULTIEMPRESA_HABILITADO = os.environ.get("MULTIEMPRESA_HABILITADO", "False") == "True"
+
 # Tokens de los links de profesores (/panel/profes/<token>/...), separados por coma.
 # Los valores por defecto son los históricos: reemplazarlos en producción.
 PROFES_TOKENS = [t.strip() for t in os.environ.get("PROFES_TOKENS", "acceso-profes,acceso-profes-mat").split(",") if t.strip()]
