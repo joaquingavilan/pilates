@@ -241,6 +241,16 @@
                     <i class="bi bi-person-badge"></i> Reemplazos
                 </a>
             </li>
+            {% if user.is_authenticated %}
+            <li class="nav-item mt-3">
+                <form method="post" action="{% url 'logout' %}" class="px-3">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-light w-100">
+                        <i class="bi bi-box-arrow-right"></i> Salir ({{ user.get_username }})
+                    </button>
+                </form>
+            </li>
+            {% endif %}
         </ul>
     </nav>
 

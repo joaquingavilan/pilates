@@ -13,7 +13,10 @@ ENVIRONMENT = os.environ.get("ENVIRONMENT", "local")
 IS_LOCAL = ENVIRONMENT == "local"
 
 # Seguridad
-SECRET_KEY = os.environ.get("SECRET_KEY", "clave-insegura-para-local")
+SECRET_KEY = os.environ.get("SECRET_KEY") or ("clave-insegura-para-local" if IS_LOCAL else None)
+if not SECRET_KEY:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("Falta la variable de entorno SECRET_KEY")
 DEBUG = IS_LOCAL or os.environ.get("DEBUG", "False") == "True"
 
 ALLOWED_HOSTS = ["*"] if IS_LOCAL else [
@@ -55,6 +58,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'Pilapp.seguridad.PanelLoginMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -69,6 +73,19 @@ if IS_LOCAL:
     CORS_ALLOW_ALL_ORIGINS = True
 
 CORS_ALLOW_CREDENTIALS = True
+
+# Autenticación
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "panel_dashboard"
+LOGOUT_REDIRECT_URL = "login"
+
+# Clave que el servidor MCP envía como "Authorization: Bearer <clave>". Sin clave, la API responde 503.
+DJANGO_API_KEY = os.environ.get("DJANGO_API_KEY", "")
+
+# Tokens de los links de profesores (/panel/profes/<token>/...), separados por coma.
+# Los valores por defecto son los históricos: reemplazarlos en producción.
+PROFES_TOKENS = [t.strip() for t in os.environ.get("PROFES_TOKENS", "acceso-profes,acceso-profes-mat").split(",") if t.strip()]
+PROFES_TOKEN_REEMPLAZO = os.environ.get("PROFES_TOKEN_REEMPLAZO", "reemplazo").strip()
 
 # Configuración de URLs
 ROOT_URLCONF = 'TuPilates.urls'
