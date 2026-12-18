@@ -399,10 +399,11 @@ def renovar_paquete_datos(data):
             disponibles = buscar_turnos_disponibles(
                 dia,
                 operador_hora="exact",
-                hora_referencia=hora
+                hora_referencia=hora,
+                disciplina=disciplina
             )
 
-            if any(t["id_turno"] == turno_obj.id_turno for t in disponibles):
+            if disponibles:
                 turnos_obj_nuevos.append(turno_obj)
             else:
                 errores.append(f"No hay cupo para {turno_str}")
