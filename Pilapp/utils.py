@@ -1,27 +1,34 @@
 from datetime import datetime, date, timedelta
 from django.utils.timezone import make_aware, timezone
-from Pilapp.models import Turno, Clase, Instructor, HorarioDisponible
+from Pilapp.models import Turno, Clase, Instructor, HorarioDisponible, Disciplina
 
 
-def crear_turnos():
+def crear_turnos(negocio):
     """
-    Crea turnos a partir de los horarios disponibles en la tabla HorarioDisponible.
+    Crea turnos del negocio a partir de sus horarios disponibles (HorarioDisponible),
+    con la primera disciplina del negocio.
     """
     turnos_creados = 0
     turnos_existentes = 0
 
-    horarios = HorarioDisponible.objects.all()
+    disciplina = Disciplina.objects.del_negocio(negocio).first()
+    if disciplina is None:
+        return {'creados': 0, 'existentes': 0, 'mensaje': 'El negocio no tiene disciplinas configuradas.'}
+
+    horarios = HorarioDisponible.objects.del_negocio(negocio)
 
     for horario_disponible in horarios:
         dia = horario_disponible.dia
         horario = horario_disponible.horario
 
-        turno_existente = Turno.objects.filter(dia=dia, horario=horario).exists()
+        turno_existente = Turno.objects.del_negocio(negocio).filter(dia=dia, horario=horario).exists()
 
         if not turno_existente:
             Turno.objects.create(
+                negocio=negocio,
                 dia=dia,
-                horario=horario
+                horario=horario,
+                disciplina=disciplina.nombre,
             )
             turnos_creados += 1
         else:
@@ -34,9 +41,9 @@ def crear_turnos():
     }
 
 
-def crear_clases_para_fecha(fecha=None):
+def crear_clases_para_fecha(negocio, fecha=None):
     """
-    Crea clases para todos los turnos correspondientes al día de la semana de la fecha proporcionada.
+    Crea clases para todos los turnos del negocio correspondientes al día de la semana de la fecha proporcionada.
     Si no se proporciona una fecha, se utiliza la fecha actual.
     Todas las clases se asocian con la instructora que tiene id_instructor=1.
     
@@ -70,8 +77,8 @@ def crear_clases_para_fecha(fecha=None):
     dia_semana_idx = fecha.weekday()
     dia_semana = dias_semana.get(dia_semana_idx)
     
-    # Si es domingo, no hay clases
-    if dia_semana_idx > 5:
+    # Solo los días de atención del negocio tienen clases
+    if dia_semana_idx not in negocio.dias_con_clases:
         return {
             'creadas': 0,
             'existentes': 0,
@@ -91,7 +98,7 @@ def crear_clases_para_fecha(fecha=None):
         }
     
     # Obtener todos los turnos para el día de la semana
-    turnos = Turno.objects.filter(dia=dia_semana)
+    turnos = Turno.objects.del_negocio(negocio).filter(dia=dia_semana)
     
     clases_creadas = 0
     clases_existentes = 0
@@ -125,7 +132,7 @@ def crear_clases_para_fecha(fecha=None):
     return resultado
 
 
-def crear_clases_rango_fechas(fecha_inicio, fecha_fin):
+def crear_clases_rango_fechas(negocio, fecha_inicio, fecha_fin):
     """
     Crea clases para todas las fechas en un rango especificado.
     
@@ -168,14 +175,14 @@ def crear_clases_rango_fechas(fecha_inicio, fecha_fin):
     fecha_actual = fecha_inicio
     while fecha_actual <= fecha_fin:
         # Crear clases para la fecha actual
-        resultado_dia = crear_clases_para_fecha(fecha=fecha_actual)
+        resultado_dia = crear_clases_para_fecha(negocio, fecha=fecha_actual)
         resultados_por_dia.append(resultado_dia)
         
         # Actualizar contadores
         dias_procesados += 1
         
-        # Solo contar días con clases (lunes a sábado)
-        if fecha_actual.weekday() <= 5:  # 0=lunes, 5=sábado
+        # Solo contar los días de atención del negocio
+        if fecha_actual.weekday() in negocio.dias_con_clases:
             dias_con_clases += 1
             total_creadas += resultado_dia.get('creadas', 0)
             total_existentes += resultado_dia.get('existentes', 0)

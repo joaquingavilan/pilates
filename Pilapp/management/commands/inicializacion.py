@@ -2,7 +2,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from datetime import date, timedelta
 from django.utils import timezone
-from Pilapp.models import Persona, Instructor
+from Pilapp.models import Negocio, Persona, Instructor
 from Pilapp.utils import crear_turnos, crear_clases_rango_fechas
 
 
@@ -32,15 +32,16 @@ class Command(BaseCommand):
         # # result_turnos = crear_turnos()
         # # self.stdout.write(self.style.SUCCESS(f"✓ {result_turnos['mensaje']}"))
 
-        # 3) Clases para 30 días
+        # 3) Clases para un año, por negocio activo
         hoy = timezone.localdate()
         rango_fin = hoy + timedelta(days=365)
 
-        self.stdout.write(f"Generando clases desde {hoy} hasta {rango_fin}...")
-        result_clases = crear_clases_rango_fechas(hoy, rango_fin)
+        for negocio in Negocio.objects.filter(activo=True):
+            self.stdout.write(f"Generando clases de {negocio} desde {hoy} hasta {rango_fin}...")
+            result_clases = crear_clases_rango_fechas(negocio, hoy, rango_fin)
 
-        self.stdout.write(self.style.SUCCESS(
-            f"✓ {result_clases['mensaje']}"
-        ))
+            self.stdout.write(self.style.SUCCESS(
+                f"✓ {result_clases['mensaje']}"
+            ))
 
         self.stdout.write(self.style.MIGRATE_LABEL("== Bootstrap completo =="))

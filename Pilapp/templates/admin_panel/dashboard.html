@@ -100,12 +100,12 @@
                                 <td><strong>{{ clase.id_turno.horario|time:"H:i" }}</strong></td>
                                 <td>{{ clase.id_turno.dia }}</td>
                                 <td>
-                                    <span class="badge {% if clase.total_inscriptos >= 4 %}bg-danger{% elif clase.total_inscriptos >= 2 %}bg-warning{% else %}bg-success{% endif %}">
-                                        {{ clase.total_inscriptos }}/4
+                                    <span class="badge {% if clase.total_inscriptos >= clase.cupo %}bg-danger{% elif clase.total_inscriptos >= 2 %}bg-warning{% else %}bg-success{% endif %}">
+                                        {{ clase.total_inscriptos }}/{{ clase.cupo }}
                                     </span>
                                 </td>
                                 <td>
-                                    {% if clase.total_inscriptos >= 4 %}
+                                    {% if clase.total_inscriptos >= clase.cupo %}
                                     <span class="badge bg-danger badge-estado">Lleno</span>
                                     {% elif clase.total_inscriptos == 0 %}
                                     <span class="badge bg-secondary badge-estado">Vacío</span>

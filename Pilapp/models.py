@@ -1,6 +1,17 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils.functional import cached_property
+
+
+class TenantQuerySet(models.QuerySet):
+    """Acotado explícito a un negocio. Falla si no recibe un Negocio guardado."""
+
+    def del_negocio(self, negocio):
+        if not isinstance(negocio, Negocio) or negocio.pk is None:
+            raise TypeError(f"del_negocio() exige un Negocio guardado; recibió {negocio!r}.")
+        return self.filter(negocio=negocio)
+
 
 class HorarioDisponible(models.Model):
     """
@@ -24,10 +35,14 @@ class HorarioDisponible(models.Model):
         ('Jueves', 'Jueves'),
         ('Viernes', 'Viernes'),
         ('Sábado', 'Sábado'),
+        ('Domingo', 'Domingo'),
     ]
 
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     dia = models.CharField(max_length=10, choices=DIAS_CHOICES)
     horario = models.TimeField()
+
+    objects = TenantQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.dia} {self.horario.strftime('%H:%M')}"
@@ -191,17 +206,17 @@ class Turno(models.Model):
         ('Jueves', 'Jueves'),
         ('Viernes', 'Viernes'),
         ('Sábado', 'Sábado'),
-    ]
-
-    DISCIPLINA_CHOICES = [
-        ('Reformer', 'Reformer'),
-        ('MAT', 'MAT'),
+        ('Domingo', 'Domingo'),
     ]
 
     id_turno = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     horario = models.TimeField()
     dia = models.CharField(max_length=10, choices=DIAS_CHOICES)
-    disciplina = models.CharField(max_length=50, choices=DISCIPLINA_CHOICES, default='Reformer')
+    # Nombre de una Disciplina del negocio (de ahí sale el cupo).
+    disciplina = models.CharField(max_length=50)
+
+    objects = TenantQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.dia} - {self.horario.strftime('%H:%M')}"
@@ -224,9 +239,15 @@ class Turno(models.Model):
             id_alumno_paquete__estado='activo'
         ).select_related('id_alumno_paquete__id_alumno__id_persona')
 
+    @cached_property
+    def cupo(self):
+        """Cupo de la disciplina del turno en su negocio. Sin disciplina configurada: 0 (no se reserva)."""
+        cupo = Disciplina.objects.filter(negocio_id=self.negocio_id, nombre=self.disciplina).values_list('cupo', flat=True).first()
+        return cupo or 0
+
     @property
     def estado(self):
-        return 'Ocupado' if self.lugares_ocupados >= 4 else 'Libre'
+        return 'Ocupado' if self.lugares_ocupados >= self.cupo else 'Libre'
 
 
 
@@ -257,6 +278,10 @@ class Clase(models.Model):
     def __str__(self):
         return f"Clase {self.id_clase} - {self.fecha}"
 
+    @property
+    def cupo(self):
+        return self.id_turno.cupo
+
     # Renombramos la propiedad para evitar el conflicto
     @property
     def obtener_total_inscriptos(self):
@@ -280,8 +305,11 @@ class Paquete(models.Model):
         costo (decimal)
     """
     id_paquete = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     cantidad_clases = models.IntegerField()
     costo = models.DecimalField(max_digits=10, decimal_places=2)
+
+    objects = TenantQuerySet.as_manager()
 
     def __str__(self):
         return f"Paquete {self.id_paquete} - {self.cantidad_clases} clases"
@@ -803,20 +831,18 @@ class Gasto(models.Model):
 # cliente) y la membresía que autoriza a un usuario a operarlo. Los modelos de
 # arriba todavía no apuntan a Negocio: cada módulo (A3 a A5) agrega su campo.
 
-class TenantQuerySet(models.QuerySet):
-    """Acotado explícito a un negocio. Falla si no recibe un Negocio guardado."""
-
-    def del_negocio(self, negocio):
-        if not isinstance(negocio, Negocio) or negocio.pk is None:
-            raise TypeError(f"del_negocio() exige un Negocio guardado; recibió {negocio!r}.")
-        return self.filter(negocio=negocio)
-
-
 class Negocio(models.Model):
     nombre = models.CharField('nombre comercial', max_length=150)
     slug = models.SlugField('identificador', max_length=50, unique=True)
     activo = models.BooleanField('activo', default=True, help_text='Desactivar corta el acceso al panel de este negocio.')
     whatsapp_numero = models.CharField('número de WhatsApp', max_length=20, blank=True)
+    direccion = models.CharField('dirección', max_length=255, blank=True)
+    google_maps_url = models.URLField('link de Google Maps', blank=True)
+    mensaje_ubicacion = models.TextField('mensaje de ubicación', blank=True, help_text='Lo que responde el bot cuando preguntan dónde queda.')
+    dias_atencion = models.CharField(
+        'días con clases', max_length=20, blank=True,
+        help_text='Números de día separados por coma: 0=lunes … 6=domingo.',
+    )
     creado_en = models.DateTimeField('alta', auto_now_add=True)
 
     class Meta:
@@ -826,6 +852,11 @@ class Negocio(models.Model):
 
     def __str__(self):
         return self.nombre
+
+    @property
+    def dias_con_clases(self):
+        """Índices de día de la semana (0=lunes) en los que se generan clases."""
+        return sorted({int(d) for d in self.dias_atencion.split(',') if d.strip().isdigit() and int(d) <= 6})
 
     def _verificar_interruptor(self):
         """Mientras MULTIEMPRESA_HABILITADO esté apagado solo puede existir un negocio."""
@@ -861,3 +892,23 @@ class MembresiaNegocio(models.Model):
 
     def __str__(self):
         return f'{self.usuario} → {self.negocio}'
+
+
+class Disciplina(models.Model):
+    """Tipo de clase o servicio de un negocio (p. ej. Reformer, MAT), con su cupo por clase."""
+
+    negocio = models.ForeignKey(Negocio, on_delete=models.PROTECT, related_name='disciplinas')
+    nombre = models.CharField('nombre', max_length=50)
+    cupo = models.PositiveSmallIntegerField('cupo por clase')
+    orden = models.PositiveSmallIntegerField('orden', default=0)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = 'disciplina'
+        verbose_name_plural = 'disciplinas'
+        ordering = ['orden', 'nombre']
+        constraints = [models.UniqueConstraint(fields=['negocio', 'nombre'], name='disciplina_unica_por_negocio')]
+
+    def __str__(self):
+        return f'{self.nombre} (cupo {self.cupo})'

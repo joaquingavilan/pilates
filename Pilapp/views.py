@@ -3,6 +3,7 @@ from django.http import JsonResponse, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import F
 from .models import *
+from .seguridad import negocio_de_la_api
 import json
 import logging
 from datetime import datetime, timedelta
@@ -103,7 +104,7 @@ def reprogramar_clase_datos(data):
             return {"errores": ["No existe el turno destino especificado."]}
 
         # Verificar cupos
-        if clase_destino.obtener_total_inscriptos >= 4:
+        if clase_destino.obtener_total_inscriptos >= clase_destino.cupo:
             return {"errores": ["La clase destino ya está llena."]}
 
         # Verificar duplicados en destino
@@ -323,7 +324,7 @@ def cambiar_turnos_paquete(request):
         logging.error(f"[cambiar_turnos_paquete] Error: {str(e)}")
         return JsonResponse({"error": str(e)}, status=500)
 
-def renovar_paquete_datos(data):
+def renovar_paquete_datos(data, negocio):
     """
     Lógica interna para renovar o actualizar un paquete.
     """
@@ -365,7 +366,7 @@ def renovar_paquete_datos(data):
         return {"errores": ["Alumno no encontrado."]}
 
     try:
-        paquete = Paquete.objects.get(cantidad_clases=tipo_paquete)
+        paquete = Paquete.objects.del_negocio(negocio).get(cantidad_clases=tipo_paquete)
     except Paquete.DoesNotExist:
         return {"errores": ["Paquete no encontrado."]}
 
@@ -474,7 +475,7 @@ def renovar_paquete_datos(data):
                 AlumnoClaseOcasional.objects.filter(id_clase=clase).count()
             )
 
-            if total >= 4:
+            if total >= turno.cupo:
                 errores.append(f"Clase llena {fecha_obj} {turno.horario}")
                 continue
 
@@ -550,7 +551,7 @@ def renovar_paquete(request):
 
     try:
         data = json.loads(request.body)
-        resultado = renovar_paquete_datos(data)
+        resultado = renovar_paquete_datos(data, request.negocio)
         
         if "errores" in resultado:
             return JsonResponse({"errores": resultado["errores"]}, status=400)
@@ -1063,7 +1064,7 @@ def registrar_pago(request):
                     "error": "Debes indicar 'cant_clases' si no existe paquete"
                 }, status=400)
             
-            paquete = Paquete.objects.get(cantidad_clases=int(cant_clases))
+            paquete = Paquete.objects.del_negocio(request.negocio).get(cantidad_clases=int(cant_clases))
 
             alumno_paquete = AlumnoPaquete.objects.create(
                 id_alumno=alumno,
@@ -1453,7 +1454,7 @@ def registrar_alumno_ocasional_datos(data):
     - Si el formato de `fecha` es incorrecto, agrega error.
     - Si no se envía `fecha`, requiere `dia_turno` y calcula la próxima fecha válida usando `obtener_fecha_proximo_dia`.
     - Verifica que exista un `Turno` para el `dia_turno` y `hora_turno`.
-    - Verifica que exista una `Clase` para ese turno y fecha, y que no esté completa (`total_inscriptos < 4`).
+    - Verifica que exista una `Clase` para ese turno y fecha, y que no esté completa (`total_inscriptos` menor que el cupo de la disciplina).
     - Si hay errores acumulados, lanza `ValueError` con el resumen de los mensajes concatenados.
 
     Acciones ejecutadas:
@@ -1521,7 +1522,7 @@ def registrar_alumno_ocasional_datos(data):
         # 📌 Validar clase específica en esa fecha
         try:
             clase = Clase.objects.get(id_turno=turno, fecha=fecha_clase)
-            if clase.obtener_total_inscriptos >= 4:
+            if clase.obtener_total_inscriptos >= clase.cupo:
                 errores.append(f"La clase del {fecha_clase} a las {data['hora_turno']} ya está llena.")
         except Clase.DoesNotExist:
             errores.append(f"No existe clase programada para {fecha_clase} en el turno {dia_turno} {data['hora_turno']}.")
@@ -1617,14 +1618,14 @@ def registrar_alumno(request):  #registrar un alumno con un paquete y turnos
     if request.method == "POST":
         try:
             data = json.loads(request.body)
-            response = registrar_alumno_datos(data)
+            response = registrar_alumno_datos(data, request.negocio)
             return JsonResponse(response)
         except Exception as e:
             logging.error(f"Error en registrar_alumno: {str(e)}")
             return JsonResponse({"error": str(e)}, status=400)
     return JsonResponse({"error": "Método no permitido"}, status=405)
 
-def registrar_alumno_datos(data):
+def registrar_alumno_datos(data, negocio):
     """
     Procesa los datos recibidos en /registrar_alumno/ y realiza las validaciones y registros en base de datos.
     """
@@ -1667,7 +1668,7 @@ def registrar_alumno_datos(data):
     # ✅ Validar paquete
     logging.info(f"[registrar_alumno_datos] Validando paquete: {data.get('paquete')} clases")
     try:
-        paquete = Paquete.objects.get(cantidad_clases=data["paquete"])
+        paquete = Paquete.objects.del_negocio(negocio).get(cantidad_clases=data["paquete"])
         logging.info(f"[registrar_alumno_datos] Paquete encontrado: {paquete}")
     except Paquete.DoesNotExist:
         logging.error(f"[registrar_alumno_datos] Paquete con {data['paquete']} clases no existe")
@@ -1709,7 +1710,7 @@ def registrar_alumno_datos(data):
                         fecha=fecha_clase
                     )
                     logging.debug(f"[registrar_alumno_datos] Clase encontrada: id={clase.id_clase}, inscriptos={clase.total_inscriptos}")
-                    if clase.obtener_total_inscriptos >= 4:
+                    if clase.obtener_total_inscriptos >= clase.cupo:
                         logging.warning(f"[registrar_alumno_datos] Clase llena: {fecha_clase} {turno.horario}")
                         errores.append(f"La clase del {fecha_clase} a las {turno.horario} ya está llena.")
                     else:
@@ -1818,7 +1819,7 @@ def listar_precios_paquetes(request):
             if cantidad:
                 # Si se envió cantidad, buscar solo ese paquete
                 try:
-                    paquete = Paquete.objects.get(cantidad_clases=int(cantidad))
+                    paquete = Paquete.objects.del_negocio(request.negocio).get(cantidad_clases=int(cantidad))
                     lista_paquetes = [{
                         "cantidad_clases": paquete.cantidad_clases,
                         "costo": f"{int(paquete.costo):,}".replace(",", ".")
@@ -1827,7 +1828,7 @@ def listar_precios_paquetes(request):
                     return JsonResponse({"message": f"No existe paquete de {cantidad} clases."})
             else:
                 # Si no, listar todos
-                paquetes = Paquete.objects.all().order_by('cantidad_clases')
+                paquetes = Paquete.objects.del_negocio(request.negocio).order_by('cantidad_clases')
                 lista_paquetes = []
                 for paquete in paquetes:
                     lista_paquetes.append({
@@ -2219,7 +2220,7 @@ def verificar_turno(request):
     Lógica:
     1. Busca el turno configurado con ese día y horario (`Turno`).
     2. Si no existe, devuelve un mensaje indicando que no hay clases en ese horario.
-    3. Si existe, calcula los lugares disponibles (4 - lugares_ocupados).
+    3. Si existe, calcula los lugares disponibles (cupo de la disciplina - lugares_ocupados).
     4. Devuelve un mensaje indicando si hay cupos libres o no.
 
     Errores:
@@ -2248,7 +2249,7 @@ def verificar_turno(request):
             except Turno.DoesNotExist:
                 return JsonResponse({"message": "No hay un turno registrado para ese día y horario. No tenemos clases en ese horario."})
 
-            lugares_disponibles = 4 - turno.lugares_ocupados
+            lugares_disponibles = turno.cupo - turno.lugares_ocupados
 
             if lugares_disponibles > 0:
                 return JsonResponse({"message": f"Hay {lugares_disponibles} lugares disponibles."})
@@ -2488,7 +2489,7 @@ def buscar_turnos_disponibles(dia, operador_hora=None, hora_referencia=None, dis
     Lógica:
     1. Construye el filtro dinámico (por ejemplo: `horario__lt="12:00"`).
     2. Filtra los turnos (`Turno.objects.filter(...)`) del día indicado.
-    3. Calcula los lugares disponibles (4 - lugares_ocupados).
+    3. Calcula los lugares disponibles (cupo de la disciplina - lugares_ocupados).
     4. Retorna solo los turnos con cupos > 0.
 
     Retorna:
@@ -2510,7 +2511,7 @@ def buscar_turnos_disponibles(dia, operador_hora=None, hora_referencia=None, dis
 
     turnos_disponibles = []
     for turno in turnos:
-        lugares_disponibles = 4 - turno.lugares_ocupados
+        lugares_disponibles = turno.cupo - turno.lugares_ocupados
         if lugares_disponibles > 0:
             turnos_disponibles.append({
                 "horario": turno.horario.strftime("%H:%M"),
@@ -2544,7 +2545,7 @@ def verificar_clase_hoy(request):
     4. Busca el turno correspondiente al día actual y al horario.
     5. Busca la clase asociada a ese turno y la fecha actual.
     6. Cuenta los alumnos regulares (`AlumnoClase`) y ocasionales (`AlumnoClaseOcasional`) de esa clase.
-    7. Calcula los lugares disponibles (4 - lugares_ocupados).
+    7. Calcula los lugares disponibles (cupo de la disciplina - lugares_ocupados).
     8. Devuelve un mensaje indicando la disponibilidad.
 
     Errores:
@@ -2607,7 +2608,7 @@ def verificar_clase_hoy(request):
             lugares_ocupados = lugares_ocupados = (AlumnoClase.objects.filter(id_clase=clase).count() +
                     AlumnoClaseOcasional.objects.filter(id_clase=clase).count())
             
-            lugares_disponibles = 4 - lugares_ocupados
+            lugares_disponibles = clase.cupo - lugares_ocupados
 
             if lugares_disponibles > 0:
                 return JsonResponse({"message": f"Hay {lugares_disponibles} lugares disponibles para hoy a las {horario}."})
@@ -2816,10 +2817,13 @@ def guardar_registro_personalizado(request):
 def obtener_ubicacion(request):
     """
     POST o GET /obtener_ubicacion/ o /api/v1/sucursales/ubicacion/
-    Devuelve la ubicación y dirección de Espacio 545.
+    Devuelve la ubicación configurada del negocio (pública, sin clave).
     """
+    negocio = negocio_de_la_api()
+    if negocio is None:
+        return JsonResponse({"error": "API sin negocio configurado"}, status=503)
     return JsonResponse({
-        "direccion": "Avenida Blas Garay (Cuarta Proyectada) entre México y Paraguarí, Asunción. Barrio General Díaz.",
-        "google_maps": "https://maps.app.goo.gl/xp4iYmajzRCujGpKA",
-        "mensaje": "Estamos sobre la avenida Blas Garay (Cuarta Proyectada), entre México y Paraguarí, Asunción. Barrio General Diaz. Google Maps: https://maps.app.goo.gl/xp4iYmajzRCujGpKA"
+        "direccion": negocio.direccion,
+        "google_maps": negocio.google_maps_url,
+        "mensaje": negocio.mensaje_ubicacion,
     })
