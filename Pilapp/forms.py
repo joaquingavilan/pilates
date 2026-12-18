@@ -17,7 +17,7 @@ from .models import Alumno, Paquete
 
 class RegistrarPaqueteForm(forms.Form):
     alumno = forms.ModelChoiceField(
-        queryset=Alumno.objects.all(), 
+        queryset=Alumno.objects.none(),
         required=False, 
         label="Alumno"
     )
@@ -29,6 +29,7 @@ class RegistrarPaqueteForm(forms.Form):
 
     def __init__(self, *args, negocio, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['alumno'].queryset = Alumno.objects.del_negocio(negocio)
         self.fields['paquete'].queryset = Paquete.objects.del_negocio(negocio)
     # Aquí no definimos los turnos ni las fechas fijas, porque los manejaremos manualmente
     # vía el dict request.POST.

@@ -84,6 +84,9 @@ class PanelLoginTests(TestCase):
 
 @override_settings(PROFES_TOKENS=["secreto-profes"], PROFES_TOKEN_REEMPLAZO="secreto-reemplazo")
 class ProfesTokenTests(TestCase):
+    def setUp(self):
+        negocio_de_prueba()
+
     def test_token_configurado_entra_sin_sesion(self):
         self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 200)
 

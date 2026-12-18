@@ -68,10 +68,6 @@ class ApiSinNegocioTests(TestCase):
 
 
 class GeneracionPorNegocioTests(BaseAPITest):
-    def setUp(self):
-        # La generación todavía asigna la instructora id=1 (se configura en A4).
-        Instructor.objects.get_or_create(id_instructor=1, defaults={"id_persona": Persona.objects.create(nombre="I", apellido="G")})
-
     def test_solo_genera_clases_en_los_dias_del_negocio(self):
         Negocio.objects.filter(pk=self.negocio.pk).update(dias_atencion="1")  # solo martes
         self.negocio.refresh_from_db()

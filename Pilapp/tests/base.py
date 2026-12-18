@@ -40,9 +40,9 @@ class BaseAPITest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        persona = Persona.objects.create(nombre="Ana", apellido="Profe")
-        cls.instructora = Instructor.objects.create(id_persona=persona)
         cls.negocio = n = negocio_de_prueba()
+        persona = Persona.objects.create(negocio=n, nombre="Ana", apellido="Profe")
+        cls.instructora = Instructor.objects.create(id_persona=persona)
         cls.lunes_08 = Turno.objects.create(negocio=n, dia="Lunes", horario=time(8, 0), disciplina="Reformer")
         cls.lunes_18 = Turno.objects.create(negocio=n, dia="Lunes", horario=time(18, 0), disciplina="Reformer")
         cls.lunes_19_mat = Turno.objects.create(negocio=n, dia="Lunes", horario=time(19, 0), disciplina="MAT")
@@ -60,7 +60,7 @@ class BaseAPITest(TestCase):
         return Clase.objects.create(id_instructor=self.instructora, id_turno=turno, fecha=fecha)
 
     def crear_alumno(self, nombre="Maria", apellido="Gomez", telefono="0981000000", estado="regular"):
-        persona = Persona.objects.create(nombre=nombre, apellido=apellido, telefono=telefono)
+        persona = Persona.objects.create(negocio=self.negocio, nombre=nombre, apellido=apellido, telefono=telefono)
         return Alumno.objects.create(id_persona=persona, estado=estado)
 
     def inscribir_fijo(self, alumno, turno, clases=(), paquete=None):

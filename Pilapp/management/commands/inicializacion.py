@@ -13,20 +13,22 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.MIGRATE_HEADING("== Bootstrapping TuPilates =="))
 
-        # 1) Instructora
-        with transaction.atomic():
-            instructora = Instructor.objects.filter(id_instructor=1).first()
+        negocios = Negocio.objects.filter(activo=True)
 
-            if not instructora:
-                persona = Persona.objects.create(
-                    nombre="Instructora",
-                    apellido="General",
-                    telefono="000"
-                )
-                Instructor.objects.create(id_instructor=1, id_persona=persona)
-                self.stdout.write(self.style.SUCCESS("✓ Instructora creada (id=1)"))
-            else:
-                self.stdout.write("✓ Instructora ya existe")
+        # 1) Instructora por defecto de cada negocio
+        for negocio in negocios:
+            with transaction.atomic():
+                if not Instructor.objects.del_negocio(negocio).exists():
+                    persona = Persona.objects.del_negocio(negocio).create(
+                        negocio=negocio,
+                        nombre="Instructora",
+                        apellido="General",
+                        telefono="000"
+                    )
+                    Instructor.objects.del_negocio(negocio).create(id_persona=persona)
+                    self.stdout.write(self.style.SUCCESS(f"✓ Instructora creada para {negocio}"))
+                else:
+                    self.stdout.write(f"✓ {negocio} ya tiene instructora")
 
         # 2) Turnos
         # # result_turnos = crear_turnos()
@@ -36,7 +38,7 @@ class Command(BaseCommand):
         hoy = timezone.localdate()
         rango_fin = hoy + timedelta(days=365)
 
-        for negocio in Negocio.objects.filter(activo=True):
+        for negocio in negocios:
             self.stdout.write(f"Generando clases de {negocio} desde {hoy} hasta {rango_fin}...")
             result_clases = crear_clases_rango_fechas(negocio, hoy, rango_fin)
 

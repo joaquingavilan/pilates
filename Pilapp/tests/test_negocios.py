@@ -5,7 +5,8 @@ from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from Pilapp.models import MembresiaNegocio, Negocio, Persona, TenantQuerySet
 from Pilapp.seguridad import CLAVE_SESION_NEGOCIO
@@ -79,6 +80,7 @@ class PanelSinNegocioTests(TestCase):
         self.assertFalse(Gasto.objects.exists())
 
     def test_los_links_de_profes_no_dependen_de_membresias(self):
+        negocio_de_prueba()
         with override_settings(PROFES_TOKENS=["secreto-profes"]):
             self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 200)
 
@@ -156,11 +158,26 @@ class MigracionTuPilatesTests(TestCase):
         self.correr()
         self.assertFalse(Negocio.objects.exists())
 
+
+class MigracionTuPilatesConDatosTests(TransactionTestCase):
+    """0014 sobre el esquema real de 0013 y hasta la última migración."""
+
+    def migrar(self, destino):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(destino)
+        return executor.loader.project_state(destino).apps
+
+    def tearDown(self):
+        self.migrar(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
     def test_con_datos_crea_tupilates_y_habilita_a_los_usuarios_activos(self):
-        Persona.objects.create(nombre="Ana", apellido="Gómez", telefono="0981000000")
+        historicas = self.migrar([("Pilapp", "0013_pagoalumno_nombre_alumno_pagoalumno_razon_social_and_more")])
+        historicas.get_model("Pilapp", "Persona").objects.create(nombre="Ana", apellido="Gómez", telefono="0981000000")
         activo, inactivo = usuario("activo"), usuario("inactivo", is_active=False)
-        self.correr()
+        self.migrar(MigrationExecutor(connection).loader.graph.leaf_nodes())
         negocio = Negocio.objects.get()
+        self.assertEqual(Persona.objects.get().negocio, negocio)
         self.assertEqual((negocio.nombre, negocio.slug, negocio.activo), ("TuPilates", "tupilates", True))
         self.assertEqual(
             list(MembresiaNegocio.objects.values_list("usuario__username", "es_administrador", "activa")),

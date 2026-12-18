@@ -1422,7 +1422,7 @@ def registrar_alumno_ocasional(request):
     if request.method == "POST":
         try:
             data = json.loads(request.body)
-            response = registrar_alumno_ocasional_datos(data)
+            response = registrar_alumno_ocasional_datos(data, request.negocio)
             return JsonResponse(response)
         except Exception as e:
             # Mejorar logging
@@ -1431,7 +1431,7 @@ def registrar_alumno_ocasional(request):
             return JsonResponse({"error": str(e)}, status=400)
     return JsonResponse({"error": "Método no permitido"}, status=405)
 
-def registrar_alumno_ocasional_datos(data):
+def registrar_alumno_ocasional_datos(data, negocio):
     """
     Registra en base de datos un nuevo alumno ocasional y lo asigna a una clase específica.
 
@@ -1534,6 +1534,7 @@ def registrar_alumno_ocasional_datos(data):
 
     # 📌 Crear Persona
     persona = Persona.objects.create(
+        negocio=negocio,
         nombre=data["nombre"],
         apellido=data["apellido"],
         telefono=data["telefono"],
@@ -1720,7 +1721,7 @@ def registrar_alumno_datos(data, negocio):
                     logging.warning(f"[registrar_alumno_datos] No existe clase para {fecha_clase} en turno {turno.dia} {turno.horario}. Creando clase on-the-fly...")
                     # Crear clase on the fly
                     clase = Clase.objects.create(
-                        id_instructor=Instructor.objects.first(), # Obtener la primera instructora por defecto
+                        id_instructor=Instructor.objects.del_negocio(negocio).order_by('id_instructor').first(),  # primera instructora del negocio
                         id_turno=turno,
                         fecha=fecha_clase
                     )
@@ -1735,6 +1736,7 @@ def registrar_alumno_datos(data, negocio):
     # 📌 Crear objetos (solo si todo está validado)
     logging.info(f"[registrar_alumno_datos] Creando persona: {data['nombre']} {data['apellido']}")
     persona = Persona.objects.create(
+        negocio=negocio,
         nombre=data["nombre"],
         apellido=data["apellido"],
         telefono=data.get("telefono"),
