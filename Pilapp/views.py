@@ -2809,3 +2809,16 @@ def guardar_registro_personalizado(request):
         except Exception as e:
             return JsonResponse({"error": str(e)}, status=400)
     return JsonResponse({"error": "Método no permitido"}, status=405)
+
+
+@csrf_exempt
+def obtener_ubicacion(request):
+    """
+    POST o GET /obtener_ubicacion/ o /api/v1/sucursales/ubicacion/
+    Devuelve la ubicación y dirección de Espacio 545.
+    """
+    return JsonResponse({
+        "direccion": "Avenida Blas Garay (Cuarta Proyectada) entre México y Paraguarí, Asunción. Barrio General Díaz.",
+        "google_maps": "https://maps.app.goo.gl/xp4iYmajzRCujGpKA",
+        "mensaje": "Estamos sobre la avenida Blas Garay (Cuarta Proyectada), entre México y Paraguarí, Asunción. Barrio General Diaz. Google Maps: https://maps.app.goo.gl/xp4iYmajzRCujGpKA"
+    })
