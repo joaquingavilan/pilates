@@ -1,7 +1,7 @@
 import json
 from datetime import date, time
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from Pilapp.models import (
     Alumno, AlumnoClase, AlumnoClaseOcasional, AlumnoPaquete, AlumnoPaqueteTurno,
@@ -13,6 +13,11 @@ LUNES = date(2027, 1, 4)
 MARTES = date(2027, 1, 5)
 
 
+API_KEY = "clave-de-prueba"
+AUTH = {"HTTP_AUTHORIZATION": f"Bearer {API_KEY}"}
+
+
+@override_settings(DJANGO_API_KEY=API_KEY)
 class BaseAPITest(TestCase):
     """Datos mínimos de un estudio: instructora, turnos y paquetes."""
 
@@ -28,7 +33,10 @@ class BaseAPITest(TestCase):
         cls.p8 = Paquete.objects.create(cantidad_clases=8, costo=340000)
 
     def post(self, url, data):
-        return self.client.post(url, json.dumps(data), content_type="application/json")
+        return self.client.post(url, json.dumps(data), content_type="application/json", **AUTH)
+
+    def get(self, url):
+        return self.client.get(url, **AUTH)
 
     def crear_clase(self, turno, fecha):
         return Clase.objects.create(id_instructor=self.instructora, id_turno=turno, fecha=fecha)

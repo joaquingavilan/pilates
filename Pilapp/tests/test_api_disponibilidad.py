@@ -7,7 +7,7 @@ from Pilapp.tests.base import LUNES, BaseAPITest
 
 class PreciosTests(BaseAPITest):
     def test_lista_todos_ordenados_con_separador_de_miles(self):
-        r = self.client.get("/listar_precios_paquetes/")
+        r = self.get("/listar_precios_paquetes/")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json(), {"paquetes": [
             {"cantidad_clases": 4, "costo": "180.000"},
@@ -15,11 +15,11 @@ class PreciosTests(BaseAPITest):
         ]})
 
     def test_filtra_por_cantidad(self):
-        r = self.client.get("/listar_precios_paquetes/?cantidad=8")
+        r = self.get("/listar_precios_paquetes/?cantidad=8")
         self.assertEqual(r.json(), {"paquetes": [{"cantidad_clases": 8, "costo": "340.000"}]})
 
     def test_cantidad_inexistente(self):
-        r = self.client.get("/listar_precios_paquetes/?cantidad=5")
+        r = self.get("/listar_precios_paquetes/?cantidad=5")
         self.assertEqual(r.json(), {"message": "No existe paquete de 5 clases."})
 
     def test_post_no_permitido(self):

@@ -1,3 +1,5 @@
+from django.conf import settings
+from .seguridad import es_token_profe, es_token_reemplazo
 import json
 #imports de python
 import time 
@@ -1511,7 +1513,7 @@ def panel_reemplazos(request):
         return redirect("panel_reemplazos")
         
     reemplazos = ReemplazoDia.objects.all().order_by("-fecha")
-    return render(request, "admin_panel/reemplazos.html", {"reemplazos": reemplazos})
+    return render(request, "admin_panel/reemplazos.html", {"reemplazos": reemplazos, "token_reemplazo": settings.PROFES_TOKEN_REEMPLAZO})
 
 @require_POST
 def panel_reemplazos_eliminar(request, fecha_str):
@@ -1539,12 +1541,12 @@ def profes_clases_hoy(request, token):
     
     # Validar token (ambos tokens ahora muestran ambas disciplinas)
     es_reemplazo = False
-    if token == "reemplazo":
+    if es_token_reemplazo(token):
         # Check if today is a ReemplazoDia
         if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
             return HttpResponse("El acceso para reemplazantes no está habilitado hoy.", status=403)
         es_reemplazo = True
-    elif token not in ["acceso-profes", "acceso-profes-mat"]:
+    elif not es_token_profe(token):
         return HttpResponse("Acceso denegado. Token inválido.", status=403)
         
     # Obtener fecha
@@ -1673,10 +1675,10 @@ def profes_clases_hoy(request, token):
 def profes_marcar_asistencia(request, token):
     from django.utils import timezone
     from .models import ReemplazoDia
-    if token == "reemplazo":
+    if es_token_reemplazo(token):
         if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
             return HttpResponse("Acceso denegado. Enlace no habilitado hoy.", status=403)
-    elif token not in ["acceso-profes", "acceso-profes-mat"]:
+    elif not es_token_profe(token):
         return HttpResponse("Acceso denegado.", status=403)
         
     if request.method == "POST":
@@ -1739,9 +1741,9 @@ def profes_marcar_asistencia(request, token):
 
 
 def profes_pagos(request, token):
-    if token == "reemplazo":
+    if es_token_reemplazo(token):
         return HttpResponse("Acceso denegado para reemplazos.", status=403)
-    if token not in ["acceso-profes", "acceso-profes-mat"]:
+    if not es_token_profe(token):
         return HttpResponse("Acceso denegado.", status=403)
         
     # All active packages to show in datalist
@@ -1763,9 +1765,9 @@ def profes_pagos(request, token):
 @require_POST
 @transaction.atomic
 def profes_registrar_pago(request, token):
-    if token == "reemplazo":
+    if es_token_reemplazo(token):
         return HttpResponse("Acceso denegado para reemplazos.", status=403)
-    if token not in ["acceso-profes", "acceso-profes-mat"]:
+    if not es_token_profe(token):
         return HttpResponse("Acceso denegado.", status=403)
         
     id_alumno_paquete = request.POST.get("id_alumno_paquete")
@@ -2057,7 +2059,7 @@ def profes_registrar_honorario(request, token):
     from .models import Instructor, HonorarioInstructor
     
     # Validar token
-    if token not in ["acceso-profes", "acceso-profes-mat"]:
+    if not es_token_profe(token):
         return HttpResponse("Acceso denegado. Token inválido.", status=403)
         
     fecha_str = request.POST.get("fecha")
@@ -2231,14 +2233,14 @@ def profes_honorarios(request, token):
     from datetime import datetime
     from .models import ReemplazoDia, HonorarioInstructor
     
-    if token == "reemplazo":
+    if es_token_reemplazo(token):
         if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
             return HttpResponse("El acceso para reemplazantes no está habilitado hoy.", status=403)
-    elif token not in ["acceso-profes", "acceso-profes-mat"]:
+    elif not es_token_profe(token):
         return HttpResponse("Acceso denegado. Token inválido.", status=403)
         
     fecha_str = request.GET.get("fecha")
-    if fecha_str and token != "reemplazo":
+    if fecha_str and not es_token_reemplazo(token):
         try:
             hoy = datetime.strptime(fecha_str, "%Y-%m-%d").date()
         except ValueError:
@@ -2278,7 +2280,7 @@ def panel_eliminar_honorario(request):
 def profes_eliminar_honorario(request, token):
     from .models import HonorarioInstructor
     
-    if token not in ["acceso-profes", "acceso-profes-mat"]:
+    if not es_token_profe(token):
         return HttpResponse("Acceso denegado. Token inválido.", status=403)
         
     id_honorario = request.POST.get("id_honorario")
