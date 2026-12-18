@@ -45,7 +45,7 @@ class RegistrarAlumnoTests(BaseAPITest):
         self.assertEqual(AlumnoClase.objects.filter(id_clase__id_turno=self.lunes_19_mat).count(), 4)
 
     def test_saltea_feriados(self):
-        Feriado.objects.create(fecha=LUNES + timedelta(weeks=1))
+        Feriado.objects.create(negocio=self.negocio, fecha=LUNES + timedelta(weeks=1))
         self.post("/registrar_alumno/", self.datos())
         fechas = sorted(AlumnoClase.objects.values_list("id_clase__fecha", flat=True))
         self.assertEqual(fechas, [LUNES, LUNES + timedelta(weeks=2), LUNES + timedelta(weeks=3), LUNES + timedelta(weeks=4)])

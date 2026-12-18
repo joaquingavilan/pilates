@@ -23,7 +23,10 @@ MODELOS = (
     "Conversacion|ClienteProspecto|Feriado|ReemplazoDia|ExAlumno|HonorarioInstructor|Producto|"
     "MovimientoProducto|Gasto"
 )
-PATRON = re.compile(rf"\b(?:{MODELOS})\.objects\b(?!\.(?:del_negocio|none)\()|\bself\.model\.objects\b")
+PATRON = re.compile(
+    rf"\b(?:{MODELOS})\.objects\b(?!\.(?:del_negocio|none)\()|\bself\.model\.objects\b"
+    rf"|\bget_object_or_404\(\s*(?:{MODELOS})\s*,"
+)
 MODULOS_VALIDOS = {"A3", "A4", "A5", "A6", "permanente"}
 
 
@@ -77,9 +80,11 @@ class TripwireDeAmbitoTests(SimpleTestCase):
         self.assertFalse(pendientes, f"Módulos cerrados con consultas sin acotar: {pendientes}")
 
     def test_el_patron_detecta_los_casos_conocidos(self):
-        for texto in ("Alumno.objects.filter(pk=1)", "x = Clase.objects.all()", "self.model.objects.get(pk=1)"):
+        for texto in ("Alumno.objects.filter(pk=1)", "x = Clase.objects.all()", "self.model.objects.get(pk=1)",
+                      "get_object_or_404(Pago, pk=1)"):
             with self.subTest(texto=texto):
                 self.assertTrue(PATRON.search(texto))
-        for texto in ("Alumno.objects.del_negocio(n)", "Negocio.objects.all()", "MembresiaNegocio.objects.all()"):
+        for texto in ("Alumno.objects.del_negocio(n)", "Negocio.objects.all()", "MembresiaNegocio.objects.all()",
+                      "get_object_or_404(Pago.objects.del_negocio(n), pk=1)"):
             with self.subTest(texto=texto):
                 self.assertFalse(PATRON.search(texto))

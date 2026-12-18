@@ -18,6 +18,7 @@ from django.views.decorators.http import require_POST, require_GET, require_http
 from django.db import transaction
 from django.contrib import messages
 from django.utils import timezone
+from functools import wraps
 
 
 
@@ -30,6 +31,16 @@ from .models import (
     AlumnoPaqueteTurno, PagoInstructor, Instructor,
     Producto, MovimientoProducto, Gasto, HonorarioInstructor
 )
+
+
+def alumno_del_negocio(vista):
+    """Las vistas que reciben id_alumno solo operan sobre alumnos del negocio activo:
+    un alumno de otro negocio se comporta como inexistente (404)."""
+    @wraps(vista)
+    def envuelta(request, id_alumno, *args, **kwargs):
+        get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
+        return vista(request, id_alumno, *args, **kwargs)
+    return envuelta
 
 
 
@@ -45,17 +56,17 @@ def panel_dashboard(request):
     
     # Estadísticas básicas
     stats = {
-        'alumnos_regulares': Alumno.objects.filter(estado='regular').count(),
-        'alumnos_ocasionales': Alumno.objects.filter(estado='ocasional').count(),
-        'clases_hoy': Clase.objects.filter(fecha=hoy).count(),
+        'alumnos_regulares': Alumno.objects.del_negocio(request.negocio).filter(estado='regular').count(),
+        'alumnos_ocasionales': Alumno.objects.del_negocio(request.negocio).filter(estado='ocasional').count(),
+        'clases_hoy': Clase.objects.del_negocio(request.negocio).filter(fecha=hoy).count(),
         'pagos_pendientes': AlumnoPaquete.objects.filter(estado_pago='pendiente').count(),
-        'clases_semana': Clase.objects.filter(fecha__gte=inicio_semana, fecha__lte=fin_semana).count(),
-        'asistencias_semana': AlumnoClase.objects.filter(
+        'clases_semana': Clase.objects.del_negocio(request.negocio).filter(fecha__gte=inicio_semana, fecha__lte=fin_semana).count(),
+        'asistencias_semana': AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_clase__fecha__gte=inicio_semana,
             id_clase__fecha__lte=fin_semana,
             estado='asistió'
         ).count(),
-        'inasistencias_semana': AlumnoClase.objects.filter(
+        'inasistencias_semana': AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_clase__fecha__gte=inicio_semana,
             id_clase__fecha__lte=fin_semana,
             estado='faltó'
@@ -66,10 +77,10 @@ def panel_dashboard(request):
     }
     
     # Clases de hoy
-    clases_hoy = Clase.objects.filter(fecha=hoy).select_related('id_turno').order_by('id_turno__horario')
+    clases_hoy = Clase.objects.del_negocio(request.negocio).filter(fecha=hoy).select_related('id_turno').order_by('id_turno__horario')
     
     # Últimos alumnos registrados
-    ultimos_alumnos = Alumno.objects.select_related('id_persona').order_by('-id_alumno')[:5]
+    ultimos_alumnos = Alumno.objects.del_negocio(request.negocio).select_related('id_persona').order_by('-id_alumno')[:5]
     
     return render(request, 'admin_panel/dashboard.html', {
         'stats': stats,
@@ -157,7 +168,7 @@ def api_calendario(request):
 
     # Clases
     clases_semana = (
-        Clase.objects.filter(
+        Clase.objects.del_negocio(request.negocio).filter(
             fecha__gte=inicio_semana,
             fecha__lte=fin_semana,
         )
@@ -167,7 +178,7 @@ def api_calendario(request):
     conteo = defaultdict(lambda: {"reg": 0, "ocas": 0})
 
     reg = (
-        AlumnoClase.objects
+        AlumnoClase.objects.del_negocio(request.negocio)
         .filter(id_clase__fecha__gte=inicio_semana, id_clase__fecha__lte=fin_semana)
         .exclude(estado__in={"canceló", "reprogramó"})
         .values("id_clase")
@@ -177,7 +188,7 @@ def api_calendario(request):
         conteo[r["id_clase"]]["reg"] = r["c"]
 
     ocas = (
-        AlumnoClaseOcasional.objects
+        AlumnoClaseOcasional.objects.del_negocio(request.negocio)
         .filter(id_clase__fecha__gte=inicio_semana, id_clase__fecha__lte=fin_semana)
         .exclude(estado="canceló")
         .values("id_clase")
@@ -235,7 +246,7 @@ def panel_vencimientos(request):
     paquetes_activos = AlumnoPaquete.objects.filter(estado='activo').select_related('id_alumno__id_persona', 'id_paquete')
     
     for paquete in paquetes_activos:
-        clases_usadas = AlumnoClase.objects.filter(
+        clases_usadas = AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_alumno_paquete=paquete,
             estado__in=['asistió', 'faltó', 'recuperó']
         ).count()
@@ -294,7 +305,7 @@ def panel_alumnos(request):
     """Lista de alumnos con filtros."""
     from .models import AlumnoPaqueteTurno
     
-    alumnos = Alumno.objects.select_related('id_persona').all()
+    alumnos = Alumno.objects.del_negocio(request.negocio).select_related('id_persona').all()
     
     filtros = {
         'q': request.GET.get('q', ''),
@@ -393,14 +404,15 @@ def panel_alumno_crear(request):
         try:
             if paquete_val == "ocasional" or not paquete_val:
                 with transaction.atomic():
-                    persona = Persona.objects.create(
+                    persona = Persona.objects.del_negocio(request.negocio).create(
+                        negocio=request.negocio,
                         nombre=nombre,
                         apellido=apellido,
                         telefono=telefono,
                         ruc=ruc,
                         razon_social=razon_social
                     )
-                    alumno = Alumno.objects.create(
+                    alumno = Alumno.objects.del_negocio(request.negocio).create(
                         id_persona=persona,
                         estado="ocasional",
                         canal_captacion=canal
@@ -420,11 +432,11 @@ def panel_alumno_crear(request):
                 
                 registrar_alumno_datos(data, request.negocio)
                 
-                persona_creada = Persona.objects.filter(nombre=nombre, apellido=apellido, telefono=telefono).order_by('-id_persona').first()
+                persona_creada = Persona.objects.del_negocio(request.negocio).filter(nombre=nombre, apellido=apellido, telefono=telefono).order_by('-id_persona').first()
                 if not persona_creada:
-                    persona_creada = Persona.objects.filter(nombre=nombre, apellido=apellido).order_by('-id_persona').first()
+                    persona_creada = Persona.objects.del_negocio(request.negocio).filter(nombre=nombre, apellido=apellido).order_by('-id_persona').first()
                 
-                alumno_creado = Alumno.objects.filter(id_persona=persona_creada).first()
+                alumno_creado = Alumno.objects.del_negocio(request.negocio).filter(id_persona=persona_creada).first()
                 
                 messages.success(request, f"Alumna {nombre} {apellido} registrada exitosamente con paquete de {paquete_val} clases.")
                 return redirect("panel_alumno_detalle", id_alumno=alumno_creado.id_alumno)
@@ -438,9 +450,10 @@ def panel_alumno_crear(request):
         "turnos_mat": turnos_mat
     })
 
+@alumno_del_negocio
 def panel_alumno_editar(request, id_alumno):
     """Vista para editar los datos personales de un alumno."""
-    alumno = get_object_or_404(Alumno, id_alumno=id_alumno)
+    alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
     persona = alumno.id_persona
     
     if request.method == "POST":
@@ -485,6 +498,7 @@ def panel_alumno_editar(request, id_alumno):
     return render(request, "admin_panel/alumnos/editar.html", context)
 
 @require_POST
+@alumno_del_negocio
 def panel_alumno_paquete_eliminar(request, id_alumno, id_alumno_paquete):
     """Vista para eliminar un paquete."""
     from .models import AlumnoPaquete
@@ -504,6 +518,7 @@ def panel_alumno_paquete_eliminar(request, id_alumno, id_alumno_paquete):
     messages.success(request, "Paquete eliminado exitosamente.")
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_paquete_editar(request, id_alumno, id_alumno_paquete):
     """Vista para editar el paquete, estado y pago."""
     from .models import AlumnoPaquete, Paquete
@@ -546,6 +561,7 @@ def panel_alumno_paquete_editar(request, id_alumno, id_alumno_paquete):
         
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_paquete_renovar(request, id_alumno):
     """Vista para renovar el paquete (expirar el actual y crear uno nuevo con los mismos turnos)."""
     from .views import renovar_paquete_datos
@@ -574,6 +590,7 @@ def panel_alumno_paquete_renovar(request, id_alumno):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_pago_editar(request, id_alumno, id_pago):
     """Vista para editar la fecha de un pago."""
     from .models import Pago
@@ -595,6 +612,7 @@ def panel_alumno_pago_editar(request, id_alumno, id_pago):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_clase_editar(request, id_alumno, tipo, id_relacion):
     """Vista para editar el estado de asistencia de una clase."""
     from .models import AlumnoClase, AlumnoClaseOcasional
@@ -604,11 +622,11 @@ def panel_alumno_clase_editar(request, id_alumno, tipo, id_relacion):
         
         if nuevo_estado in estados_permitidos:
             if tipo == "regular":
-                clase_rel = get_object_or_404(AlumnoClase, id_alumno_clase=id_relacion)
+                clase_rel = get_object_or_404(AlumnoClase.objects.del_negocio(request.negocio), id_alumno_clase=id_relacion)
                 clase_rel.estado = nuevo_estado
                 clase_rel.save()
             elif tipo == "ocasional":
-                clase_rel = get_object_or_404(AlumnoClaseOcasional, id_alumno_clase_ocasional=id_relacion, id_alumno_id=id_alumno)
+                clase_rel = get_object_or_404(AlumnoClaseOcasional.objects.del_negocio(request.negocio), id_alumno_clase_ocasional=id_relacion, id_alumno_id=id_alumno)
                 clase_rel.estado = nuevo_estado
                 clase_rel.save()
                 
@@ -618,6 +636,7 @@ def panel_alumno_clase_editar(request, id_alumno, tipo, id_relacion):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_clase_crear(request, id_alumno):
     """Vista para crear (agendar) manualmente una clase para un alumno."""
     from .models import Turno, Clase, AlumnoPaquete, AlumnoClase, Instructor, AlumnoClaseOcasional
@@ -648,11 +667,11 @@ def panel_alumno_clase_crear(request, id_alumno):
                 
             with transaction.atomic():
                 # Obtener o crear la clase
-                clase_destino, _ = Clase.objects.get_or_create(
+                clase_destino, _ = Clase.objects.del_negocio(request.negocio).get_or_create(
                     id_turno=turno_obj,
                     fecha=fecha_obj,
                     defaults={
-                        "id_instructor": Instructor.objects.first()
+                        "id_instructor": Instructor.objects.del_negocio(request.negocio).first()
                     }
                 )
                 
@@ -666,21 +685,21 @@ def panel_alumno_clase_crear(request, id_alumno):
                 
                 if paquete_activo:
                     # Verificar duplicado
-                    if AlumnoClase.objects.filter(id_alumno_paquete=paquete_activo, id_clase=clase_destino).exists():
+                    if AlumnoClase.objects.del_negocio(request.negocio).filter(id_alumno_paquete=paquete_activo, id_clase=clase_destino).exists():
                         messages.error(request, "El alumno ya está inscripto en esta clase.")
                         return redirect("panel_alumno_detalle", id_alumno=id_alumno)
                         
-                    AlumnoClase.objects.create(
+                    AlumnoClase.objects.del_negocio(request.negocio).create(
                         id_alumno_paquete=paquete_activo,
                         id_clase=clase_destino,
                         estado="reservado"
                     )
                 else:
-                    if AlumnoClaseOcasional.objects.filter(id_alumno_id=id_alumno, id_clase=clase_destino).exists():
+                    if AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_alumno_id=id_alumno, id_clase=clase_destino).exists():
                         messages.error(request, "El alumno ya está inscripto ocasionalmente en esta clase.")
                         return redirect("panel_alumno_detalle", id_alumno=id_alumno)
                         
-                    AlumnoClaseOcasional.objects.create(
+                    AlumnoClaseOcasional.objects.del_negocio(request.negocio).create(
                         id_alumno_id=id_alumno,
                         id_clase=clase_destino,
                         estado="reservado"
@@ -695,6 +714,7 @@ def panel_alumno_clase_crear(request, id_alumno):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_clase_reprogramar(request, id_alumno, id_clase_origen):
     """Vista para reprogramar una clase hacia una nueva fecha y horario."""
     from .views import reprogramar_clase_datos
@@ -736,6 +756,7 @@ def panel_alumno_clase_reprogramar(request, id_alumno, id_clase_origen):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_clase_eliminar(request, id_alumno, tipo, id_relacion):
     """Vista para eliminar permanentemente una clase de una alumna."""
     from .models import AlumnoClase, AlumnoClaseOcasional, Clase
@@ -745,11 +766,11 @@ def panel_alumno_clase_eliminar(request, id_alumno, tipo, id_relacion):
         try:
             with transaction.atomic():
                 if tipo == "regular":
-                    clase_rel = get_object_or_404(AlumnoClase, id_alumno_clase=id_relacion)
+                    clase_rel = get_object_or_404(AlumnoClase.objects.del_negocio(request.negocio), id_alumno_clase=id_relacion)
                     id_clase = clase_rel.id_clase_id
                     clase_rel.delete()
                 elif tipo == "ocasional":
-                    clase_rel = get_object_or_404(AlumnoClaseOcasional, id_alumno_clase_ocasional=id_relacion, id_alumno_id=id_alumno)
+                    clase_rel = get_object_or_404(AlumnoClaseOcasional.objects.del_negocio(request.negocio), id_alumno_clase_ocasional=id_relacion, id_alumno_id=id_alumno)
                     id_clase = clase_rel.id_clase_id
                     clase_rel.delete()
                 else:
@@ -765,12 +786,13 @@ def panel_alumno_clase_eliminar(request, id_alumno, tipo, id_relacion):
             
     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
 
+@alumno_del_negocio
 def panel_alumno_editar_turnos(request, id_alumno):
     """Vista para editar los turnos de un paquete activo."""
     from .models import Alumno, AlumnoPaquete, Turno, AlumnoPaqueteTurno
     from .views import cambiar_turnos_paquete_datos
     
-    alumno = get_object_or_404(Alumno, id_alumno=id_alumno)
+    alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
     alumno_paquete = AlumnoPaquete.objects.filter(id_alumno=alumno, estado='activo').order_by('-id_alumno_paquete').first()
     
     if not alumno_paquete:
@@ -824,12 +846,13 @@ def panel_alumno_editar_turnos(request, id_alumno):
     }
     return render(request, "admin_panel/alumnos/editar_turnos.html", context)
 
+@alumno_del_negocio
 def panel_alumno_detalle(request, id_alumno):
     """Detalle de un alumno específico."""
     from .models import AlumnoPaqueteTurno
 
     alumno = get_object_or_404(
-        Alumno.objects.select_related('id_persona'),
+        Alumno.objects.del_negocio(request.negocio).select_related('id_persona'),
         id_alumno=id_alumno
     )
 
@@ -860,7 +883,7 @@ def panel_alumno_detalle(request, id_alumno):
 
     # Enriquecer cada paquete con clases usadas + porcentaje
     for paquete in paquetes:
-        paquete.clases_usadas = AlumnoClase.objects.filter(
+        paquete.clases_usadas = AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_alumno_paquete=paquete,
             estado__in=['asistió', 'faltó', 'recuperó']
         ).count()
@@ -876,7 +899,7 @@ def panel_alumno_detalle(request, id_alumno):
     # Historial de clases (regulares + ocasionales)
     historial_clases = []
 
-    clases_regulares = AlumnoClase.objects.filter(
+    clases_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(
         id_alumno_paquete__id_alumno=alumno
     ).select_related('id_clase', 'id_clase__id_turno').order_by('-id_clase__fecha')
 
@@ -891,7 +914,7 @@ def panel_alumno_detalle(request, id_alumno):
             'estado': ac.estado,
         })
 
-    clases_ocasionales = AlumnoClaseOcasional.objects.filter(
+    clases_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(
         id_alumno=alumno
     ).select_related('id_clase', 'id_clase__id_turno').order_by('-id_clase__fecha')
 
@@ -952,7 +975,7 @@ def panel_clases(request):
     else:
         fecha_hasta = datetime.strptime(fecha_hasta, '%Y-%m-%d').date()
 
-    clases = Clase.objects.filter(
+    clases = Clase.objects.del_negocio(request.negocio).filter(
         fecha__gte=fecha_desde,
         fecha__lte=fecha_hasta
     ).select_related('id_turno').annotate(
@@ -977,7 +1000,7 @@ def panel_clase_detalle(request, id_clase):
 
     # 1. Obtenemos la clase pero anotamos los totales filtrando por los estados que "suman"
     clase = get_object_or_404(
-        Clase.objects.filter(id_clase=id_clase).select_related(
+        Clase.objects.del_negocio(request.negocio).filter(id_clase=id_clase).select_related(
             'id_turno', 
             'id_instructor__id_persona'
         ).annotate(
@@ -996,7 +1019,7 @@ def panel_clase_detalle(request, id_clase):
     clase.total = clase.total_reg + clase.total_ocas
 
     # Alumnos regulares (para la lista de abajo)
-    alumnos_regulares = list(AlumnoClase.objects.filter(
+    alumnos_regulares = list(AlumnoClase.objects.del_negocio(request.negocio).filter(
         id_clase=clase,
         estado__in=['reservado', 'pendiente', 'recuperó', 'asistió', 'faltó']
     ).select_related(
@@ -1009,7 +1032,7 @@ def panel_clase_detalle(request, id_clase):
         ac.es_nuevo = False
         num_paquetes = AlumnoPaquete.objects.filter(id_alumno=ac.id_alumno_paquete.id_alumno).count()
         if num_paquetes == 1:
-            primera_clase = AlumnoClase.objects.filter(
+            primera_clase = AlumnoClase.objects.del_negocio(request.negocio).filter(
                 id_alumno_paquete=ac.id_alumno_paquete
             ).exclude(estado__in=['canceló', 'reprogramó']).order_by('id_clase__fecha', 'id_clase__id_turno__horario').first()
             
@@ -1017,7 +1040,7 @@ def panel_clase_detalle(request, id_clase):
                 ac.es_nuevo = True
     
     # Alumnos ocasionales (para la lista de abajo)
-    alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(
+    alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(
         id_clase=clase,
         estado__in=['reservado', 'asistió', 'faltó']
     ).select_related(
@@ -1133,13 +1156,13 @@ def panel_prospectos(request):
 # API endpoints para AJAX
 def api_clase_alumnos(request, id_clase):
     """API para obtener alumnos de una clase (usado en modal del calendario)."""
-    clase = get_object_or_404(Clase, id_clase=id_clase)
+    clase = get_object_or_404(Clase.objects.del_negocio(request.negocio), id_clase=id_clase)
 
     alumnos = []
 
     # Regulares
     for ac in (
-        AlumnoClase.objects
+        AlumnoClase.objects.del_negocio(request.negocio)
         .filter(id_clase=clase)
         .select_related('id_alumno_paquete__id_alumno__id_persona')
     ):
@@ -1156,7 +1179,7 @@ def api_clase_alumnos(request, id_clase):
 
     # Ocasionales
     for ao in (
-        AlumnoClaseOcasional.objects
+        AlumnoClaseOcasional.objects.del_negocio(request.negocio)
         .filter(id_clase=clase)
         .select_related('id_alumno__id_persona')
     ):
@@ -1178,7 +1201,7 @@ def api_clase_alumnos(request, id_clase):
 @require_POST
 def panel_turno_eliminar(request, id_turno):
     """Vista para eliminar un turno. Solo si no tiene alumnos activos."""
-    turno = get_object_or_404(Turno, id_turno=id_turno)
+    turno = get_object_or_404(Turno.objects.del_negocio(request.negocio), id_turno=id_turno)
     
     if turno.lugares_ocupados > 0:
         messages.error(request, "No puedes eliminar un turno que tiene alumnos activos asignados.")
@@ -1191,7 +1214,7 @@ def panel_turno_eliminar(request, id_turno):
 
 def api_turno_alumnos(request, id_turno):
     """API para obtener alumnos asignados a un turno (regulares con paquete activo)."""
-    turno = get_object_or_404(Turno, id_turno=id_turno)
+    turno = get_object_or_404(Turno.objects.del_negocio(request.negocio), id_turno=id_turno)
     
     alumnos = []
     
@@ -1223,13 +1246,14 @@ def api_turno_alumnos(request, id_turno):
 
 ## Eliminar alumno
 @require_POST
+@alumno_del_negocio
 def panel_alumno_eliminar(request, id_alumno):
     """
     Elimina un alumno y sus vínculos operativos, pero CONSERVA todos los datos
     de pagos y facturación (Pago y PagoAlumno) con nombre y datos fiscales
     para mantener la constancia en Facturación.
     """
-    alumno = get_object_or_404(Alumno.objects.select_related("id_persona"), id_alumno=id_alumno)
+    alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio).select_related("id_persona"), id_alumno=id_alumno)
     persona = alumno.id_persona
     telefono = (persona.telefono or "").strip() if persona else ""
     nombre_completo = f"{persona.nombre} {persona.apellido}".strip() if persona else "Alumno"
@@ -1277,8 +1301,8 @@ def panel_alumno_eliminar(request, id_alumno):
 
         # 3) Limpiar Persona solo si ya no está usada por nadie
         if persona:
-            persona_sigue_en_alumno = Alumno.objects.filter(id_persona=persona).exists()
-            persona_sigue_en_instructor = Instructor.objects.filter(id_persona=persona).exists()
+            persona_sigue_en_alumno = Alumno.objects.del_negocio(request.negocio).filter(id_persona=persona).exists()
+            persona_sigue_en_instructor = Instructor.objects.del_negocio(request.negocio).filter(id_persona=persona).exists()
             if (not persona_sigue_en_alumno) and (not persona_sigue_en_instructor):
                 persona.delete()
 
@@ -1309,13 +1333,14 @@ def _total_pagado_paquete(alumno_paquete: AlumnoPaquete) -> Decimal:
 
 @require_POST
 @transaction.atomic
+@alumno_del_negocio
 def panel_renovar_paquete_alumno(request, id_alumno, id_alumno_paquete):
     # 1. Importamos el servicio y el paquete base
     from .models import Alumno, Paquete, RenovadorPaqueteService
     
-    alumno = get_object_or_404(Alumno, id_alumno=id_alumno)
+    alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
     id_paquete_nuevo = request.POST.get("id_paquete_nuevo")
-    paquete_base = get_object_or_404(Paquete, id_paquete=id_paquete_nuevo)
+    paquete_base = get_object_or_404(Paquete.objects.del_negocio(request.negocio), id_paquete=id_paquete_nuevo)
 
     try:
         # 2. Usamos el Service que ya tienes definido en models.py
@@ -1334,13 +1359,13 @@ def panel_renovar_paquete_alumno(request, id_alumno, id_alumno_paquete):
         # Buscamos los turnos que el Service acaba de asignar
         turnos_ids = nuevo_paquete.alumnopaqueteturno_set.values_list('id_turno_id', flat=True)
         
-        clases_futuras = Clase.objects.filter(
+        clases_futuras = Clase.objects.del_negocio(request.negocio).filter(
             id_turno_id__in=turnos_ids,
             fecha__gte=timezone.now().date()
         ).order_by('fecha')[:paquete_base.cantidad_clases]
 
         for clase in clases_futuras:
-            AlumnoClase.objects.get_or_create(
+            AlumnoClase.objects.del_negocio(request.negocio).get_or_create(
                 id_alumno_paquete=nuevo_paquete,
                 id_clase=clase,
                 defaults={'estado': 'pendiente'}
@@ -1358,8 +1383,9 @@ def panel_renovar_paquete_alumno(request, id_alumno, id_alumno_paquete):
 
 @require_POST
 @transaction.atomic
+@alumno_del_negocio
 def panel_registrar_pago_alumno(request, id_alumno):
-    alumno = get_object_or_404(Alumno, id_alumno=id_alumno)
+    alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
     id_alumno_paquete = request.POST.get("id_alumno_paquete")
     
     if id_alumno_paquete:
@@ -1473,13 +1499,13 @@ def panel_feriados(request):
         if fecha_str:
             try:
                 fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-                Feriado.objects.get_or_create(fecha=fecha_obj, defaults={"descripcion": descripcion})
+                Feriado.objects.del_negocio(request.negocio).get_or_create(negocio=request.negocio, fecha=fecha_obj, defaults={"descripcion": descripcion})
                 messages.success(request, "Feriado agregado correctamente.")
             except Exception as e:
                 messages.error(request, f"Error al agregar feriado: {e}")
         return redirect("panel_feriados")
         
-    feriados = Feriado.objects.all().order_by("-fecha")
+    feriados = Feriado.objects.del_negocio(request.negocio).all().order_by("-fecha")
     return render(request, "admin_panel/feriados/lista.html", {"feriados": feriados})
 
 def panel_feriados_eliminar(request, fecha_str):
@@ -1489,7 +1515,7 @@ def panel_feriados_eliminar(request, fecha_str):
     if request.method == "POST":
         try:
             fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-            feriado = get_object_or_404(Feriado, fecha=fecha_obj)
+            feriado = get_object_or_404(Feriado.objects.del_negocio(request.negocio), fecha=fecha_obj)
             feriado.delete()
             messages.success(request, "Feriado eliminado correctamente.")
         except Exception as e:
@@ -1508,7 +1534,7 @@ def panel_reemplazos(request):
         if fecha_str:
             try:
                 fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-                ReemplazoDia.objects.get_or_create(fecha=fecha)
+                ReemplazoDia.objects.del_negocio(request.negocio).get_or_create(negocio=request.negocio, fecha=fecha)
                 messages.success(request, f"Día de reemplazo agregado para el {fecha.strftime('%d/%m/%Y')}.")
             except ValueError:
                 messages.error(request, "Fecha inválida.")
@@ -1516,7 +1542,7 @@ def panel_reemplazos(request):
                 messages.error(request, f"Error: {e}")
         return redirect("panel_reemplazos")
         
-    reemplazos = ReemplazoDia.objects.all().order_by("-fecha")
+    reemplazos = ReemplazoDia.objects.del_negocio(request.negocio).all().order_by("-fecha")
     return render(request, "admin_panel/reemplazos.html", {"reemplazos": reemplazos, "token_reemplazo": settings.PROFES_TOKEN_REEMPLAZO})
 
 @require_POST
@@ -1526,7 +1552,7 @@ def panel_reemplazos_eliminar(request, fecha_str):
     
     try:
         fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-        ReemplazoDia.objects.filter(fecha=fecha).delete()
+        ReemplazoDia.objects.del_negocio(request.negocio).filter(fecha=fecha).delete()
         messages.success(request, f"Día de reemplazo ({fecha.strftime('%d/%m/%Y')}) eliminado.")
     except ValueError:
         messages.error(request, "Fecha inválida.")
@@ -1547,7 +1573,7 @@ def profes_clases_hoy(request, token):
     es_reemplazo = False
     if es_token_reemplazo(token):
         # Check if today is a ReemplazoDia
-        if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
+        if not ReemplazoDia.objects.del_negocio(request.negocio).filter(fecha=timezone.now().date()).exists():
             return HttpResponse("El acceso para reemplazantes no está habilitado hoy.", status=403)
         es_reemplazo = True
     elif not es_token_profe(token):
@@ -1569,10 +1595,10 @@ def profes_clases_hoy(request, token):
     
     # Buscar turnos de hoy
     from .models import Turno
-    turnos_hoy = Turno.objects.filter(dia__iexact=nombre_dia).order_by('horario')
+    turnos_hoy = Turno.objects.del_negocio(request.negocio).filter(dia__iexact=nombre_dia).order_by('horario')
     
     # Buscar todas las clases de hoy (SIN FILTRAR DISCIPLINA)
-    clases_hoy = Clase.objects.filter(fecha=hoy).select_related('id_turno')
+    clases_hoy = Clase.objects.del_negocio(request.negocio).filter(fecha=hoy).select_related('id_turno')
     
     clases_data = []
     turnos_procesados = set()
@@ -1584,7 +1610,7 @@ def profes_clases_hoy(request, token):
         alumnos_lista = []
         
         # Alumnos regulares (excluimos canceló y reprogramó)
-        alumnos_regulares = AlumnoClase.objects.filter(
+        alumnos_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_clase=clase
         ).exclude(
             estado__in=['canceló', 'reprogramó', 'feriado']
@@ -1600,7 +1626,7 @@ def profes_clases_hoy(request, token):
             })
             
         # Alumnos ocasionales (excluimos canceló)
-        alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(
+        alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(
             id_clase=clase
         ).exclude(
             estado='canceló'
@@ -1650,11 +1676,11 @@ def profes_clases_hoy(request, token):
             # Solo verificamos si no es domingo (weekday() == 6)
             if fecha_check.weekday() != 6: 
                 nombre_d = dias_semana[fecha_check.weekday()]
-                hay_clases_ese_dia = Turno.objects.filter(dia__iexact=nombre_d).exists()
+                hay_clases_ese_dia = Turno.objects.del_negocio(request.negocio).filter(dia__iexact=nombre_d).exists()
                 
                 if hay_clases_ese_dia:
                     # ¿Hay algún AlumnoClase en estado 'reservado' en esa fecha?
-                    hay_pendientes = AlumnoClase.objects.filter(
+                    hay_pendientes = AlumnoClase.objects.del_negocio(request.negocio).filter(
                         id_clase__fecha=fecha_check,
                         estado='reservado'
                     ).exists()
@@ -1680,7 +1706,7 @@ def profes_marcar_asistencia(request, token):
     from django.utils import timezone
     from .models import ReemplazoDia
     if es_token_reemplazo(token):
-        if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
+        if not ReemplazoDia.objects.del_negocio(request.negocio).filter(fecha=timezone.now().date()).exists():
             return HttpResponse("Acceso denegado. Enlace no habilitado hoy.", status=403)
     elif not es_token_profe(token):
         return HttpResponse("Acceso denegado.", status=403)
@@ -1695,7 +1721,7 @@ def profes_marcar_asistencia(request, token):
         
         try:
             if tipo == 'regular':
-                rel = AlumnoClase.objects.select_related('id_alumno_paquete__id_alumno').get(pk=id_relacion)
+                rel = AlumnoClase.objects.del_negocio(request.negocio).select_related('id_alumno_paquete__id_alumno').get(pk=id_relacion)
                 
                 # REASIGNACIÓN AUTOMÁTICA SI EL PAQUETE ESTÁ EXPIRADO
                 if rel.id_alumno_paquete.estado == 'expirado':
@@ -1706,7 +1732,7 @@ def profes_marcar_asistencia(request, token):
                     
                     if paquete_activo:
                         # Verificar si el paquete activo ya tiene esta misma clase registrada
-                        existente = AlumnoClase.objects.filter(
+                        existente = AlumnoClase.objects.del_negocio(request.negocio).filter(
                             id_alumno_paquete=paquete_activo,
                             id_clase=rel.id_clase
                         ).first()
@@ -1730,7 +1756,7 @@ def profes_marcar_asistencia(request, token):
                     rel.save()
                     
             elif tipo == 'ocasional':
-                rel = AlumnoClaseOcasional.objects.get(pk=id_relacion)
+                rel = AlumnoClaseOcasional.objects.del_negocio(request.negocio).get(pk=id_relacion)
                 rel.estado = nuevo_estado
                 rel.save()
                 
@@ -1756,7 +1782,7 @@ def profes_pagos(request, token):
     ).select_related('id_alumno__id_persona', 'id_paquete')
     
     # All instructores for datalist
-    instructoras = Instructor.objects.select_related('id_persona').all()
+    instructoras = Instructor.objects.del_negocio(request.negocio).select_related('id_persona').all()
     
     context = {
         'token': token,
@@ -2138,7 +2164,7 @@ def panel_honorarios_resumen(request):
         resumen[nombre_prof]['total_monto'] += h.monto_total
 
     # 2. Obtener cruce automático de clases
-    clases_impartidas = Clase.objects.filter(
+    clases_impartidas = Clase.objects.del_negocio(request.negocio).filter(
         fecha__year=año,
         fecha__month=mes
     ).select_related('id_instructor__id_persona', 'id_turno').order_by('fecha')
@@ -2238,7 +2264,7 @@ def profes_honorarios(request, token):
     from .models import ReemplazoDia, HonorarioInstructor
     
     if es_token_reemplazo(token):
-        if not ReemplazoDia.objects.filter(fecha=timezone.now().date()).exists():
+        if not ReemplazoDia.objects.del_negocio(request.negocio).filter(fecha=timezone.now().date()).exists():
             return HttpResponse("El acceso para reemplazantes no está habilitado hoy.", status=403)
     elif not es_token_profe(token):
         return HttpResponse("Acceso denegado. Token inválido.", status=403)
@@ -2360,7 +2386,7 @@ def panel_inventario(request):
         'producto', 'id_alumno__id_persona'
     ).order_by("-fecha", "-id_movimiento")[:50]
     
-    alumnos = Alumno.objects.filter(estado="regular").select_related("id_persona").order_by("id_persona__nombre")
+    alumnos = Alumno.objects.del_negocio(request.negocio).filter(estado="regular").select_related("id_persona").order_by("id_persona__nombre")
 
     context = {
         "productos": productos,
@@ -2570,7 +2596,7 @@ def panel_producto_registrar_venta(request):
             
     alumno = None
     if id_alumno:
-        alumno = Alumno.objects.filter(id_alumno=id_alumno).first()
+        alumno = Alumno.objects.del_negocio(request.negocio).filter(id_alumno=id_alumno).first()
         if alumno and not cliente_nombre:
             cliente_nombre = f"{alumno.id_persona.nombre} {alumno.id_persona.apellido}"
             

@@ -13,6 +13,21 @@ class TenantQuerySet(models.QuerySet):
         return self.filter(negocio=negocio)
 
 
+def heredar_negocio(objeto, update_fields, *campos):
+    """El negocio de un registro sale de sus padres (p. ej. la clase sale de su turno).
+    Si ya tiene uno distinto al de algún padre, se rechaza: no se mezclan negocios."""
+    if update_fields is not None and not set(update_fields) & {'negocio', *campos}:
+        return
+    for campo in campos:
+        padre = getattr(objeto, campo)
+        if padre is None:
+            continue
+        if objeto.negocio_id is None:
+            objeto.negocio_id = padre.negocio_id
+        elif objeto.negocio_id != padre.negocio_id:
+            raise ValidationError(f'{objeto.__class__.__name__}: no se pueden mezclar datos de negocios distintos.')
+
+
 class HorarioDisponible(models.Model):
     """
     Define los horarios potencialmente disponibles para configurar turnos.
@@ -65,12 +80,15 @@ class Persona(models.Model):
         - Pago (indirectamente vía facturación)
     """    
     id_persona = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     nombre = models.CharField(max_length=100)
     apellido = models.CharField(max_length=100)
     telefono = models.CharField(max_length=20, blank=True, null=True)
     ruc = models.CharField(max_length=20, blank=True, null=True)
     razon_social = models.CharField(max_length=150, blank=True, null=True)
     observaciones = models.TextField(blank=True, null=True)
+
+    objects = TenantQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.nombre} {self.apellido}"
@@ -102,6 +120,14 @@ class Alumno(models.Model):
         ('regular', 'Regular'),       # Has an active package
         ('inactivo', 'Inactivo')      # No active packages
     ], default='ocasional')
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_persona')
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Alumno: {self.id_persona}"
 
@@ -178,7 +204,14 @@ class Instructor(models.Model):
         id_persona (FK Persona)
     """
     id_instructor = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     id_persona = models.ForeignKey(Persona, on_delete=models.CASCADE)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_persona')
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Instructor: {self.id_persona}"
@@ -268,12 +301,19 @@ class Clase(models.Model):
         Turno: "Martes 19:00" → Clase: "Martes 2025-11-11 19:00"
     """
     id_clase = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     id_instructor = models.ForeignKey(Instructor, on_delete=models.CASCADE)
     id_turno = models.ForeignKey(Turno, on_delete=models.CASCADE)
     fecha = models.DateField()
     
     # Campo de la base de datos
     total_inscriptos = models.IntegerField(default=0)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_turno', 'id_instructor')
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Clase {self.id_clase} - {self.fecha}"
@@ -394,11 +434,15 @@ class AlumnoClase(models.Model):
     Representa el detalle de asistencia dentro de un paquete.
     """
     id_alumno_clase = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     id_alumno_paquete = models.ForeignKey(AlumnoPaquete, on_delete=models.CASCADE)
     id_clase = models.ForeignKey(Clase, on_delete=models.CASCADE)
     estado = models.CharField(max_length=50, choices=[("asistió", "Asistió"), ("faltó", "Faltó"), ("canceló", "Canceló"), ("recuperó", "Recuperó"), ("reprogramó","Reprogramó"), ("pendiente", "Pendiente"), ("feriado", "Feriado")])
 
+    objects = TenantQuerySet.as_manager()
+
     def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_clase')
         super().save(*args, **kwargs)
     
     def __str__(self):
@@ -420,6 +464,7 @@ class AlumnoClaseOcasional(models.Model):
         → Un alumno ocasional no puede anotarse dos veces a la misma clase.
     """
     id_alumno_clase_ocasional = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
     id_alumno = models.ForeignKey(Alumno, on_delete=models.CASCADE)
     id_clase = models.ForeignKey(Clase, on_delete=models.CASCADE)
     estado = models.CharField(max_length=50, choices=[
@@ -431,6 +476,12 @@ class AlumnoClaseOcasional(models.Model):
     
     class Meta:
         unique_together = ('id_alumno', 'id_clase')  # <-- agrega esto
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_clase', 'id_alumno')
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Clase Ocasional: {self.id_alumno} - {self.id_clase}"
@@ -651,13 +702,13 @@ class RenovadorPaqueteService:
             from .models import Clase, AlumnoClase
             
             # Buscamos clases desde la fecha de inicio en adelante que coincidan con los turnos del paquete
-            clases_futuras = Clase.objects.filter(
+            clases_futuras = Clase.objects.del_negocio(self.alumno.negocio).filter(
                 id_turno_id__in=turnos_a_mantener,
                 fecha__gte=self.fecha_inicio
             ).order_by('fecha')[:self.paquete_base.cantidad_clases]
 
             for clase in clases_futuras:
-                AlumnoClase.objects.get_or_create(
+                AlumnoClase.objects.del_negocio(self.alumno.negocio).get_or_create(
                     id_alumno_paquete=nuevo_paquete,
                     id_clase=clase,
                     defaults={'estado': 'pendiente'} # O 'confirmado' según prefieras
@@ -669,8 +720,14 @@ class RenovadorPaqueteService:
             return nuevo_paquete
 
 class Feriado(models.Model):
-    fecha = models.DateField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+    fecha = models.DateField()
     descripcion = models.CharField(max_length=200, blank=True, null=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['negocio', 'fecha'], name='feriado_unico_por_negocio')]
 
     def __str__(self):
         return f"{self.fecha} - {self.descripcion}"
@@ -679,7 +736,10 @@ class ReemplazoDia(models.Model):
     """
     Fechas en las que está habilitado el acceso para la profesora reemplazante.
     """
-    fecha = models.DateField(unique=True, verbose_name="Fecha habilitada")
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+    fecha = models.DateField(verbose_name="Fecha habilitada")
+
+    objects = TenantQuerySet.as_manager()
     
     def __str__(self):
         return f"Reemplazo habilitado: {self.fecha.strftime('%d/%m/%Y')}"
@@ -687,6 +747,7 @@ class ReemplazoDia(models.Model):
     class Meta:
         verbose_name = "Día de Reemplazo"
         verbose_name_plural = "Días de Reemplazo"
+        constraints = [models.UniqueConstraint(fields=['negocio', 'fecha'], name='reemplazo_unico_por_negocio')]
 
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver

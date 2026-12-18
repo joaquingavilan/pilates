@@ -24,7 +24,7 @@ def crear_turnos(negocio):
         turno_existente = Turno.objects.del_negocio(negocio).filter(dia=dia, horario=horario).exists()
 
         if not turno_existente:
-            Turno.objects.create(
+            Turno.objects.del_negocio(negocio).create(
                 negocio=negocio,
                 dia=dia,
                 horario=horario,
@@ -86,12 +86,11 @@ def crear_clases_para_fecha(negocio, fecha=None):
             'dia_semana': dia_semana
         }
     
-    # Obtener la instructora con id=1
-    try:
-        instructora = Instructor.objects.get(id_instructor=1)
-    except Instructor.DoesNotExist:
+    # Instructora por defecto: la primera del negocio
+    instructora = Instructor.objects.del_negocio(negocio).order_by('id_instructor').first()
+    if instructora is None:
         return {
-            'error': 'No se encontró la instructora con id=1',
+            'error': 'El negocio no tiene instructoras cargadas',
             'creadas': 0,
             'existentes': 0,
             'dia_semana': dia_semana
@@ -106,14 +105,14 @@ def crear_clases_para_fecha(negocio, fecha=None):
     # Para cada turno, crear una clase si no existe
     for turno in turnos:
         # Verificar si ya existe una clase para este turno y fecha
-        clase_existente = Clase.objects.filter(
+        clase_existente = Clase.objects.del_negocio(negocio).filter(
             id_turno=turno,
             fecha=fecha
         ).exists()
         
         if not clase_existente:
             # Crear la clase
-            Clase.objects.create(
+            Clase.objects.del_negocio(negocio).create(
                 id_instructor=instructora,
                 id_turno=turno,
                 fecha=fecha

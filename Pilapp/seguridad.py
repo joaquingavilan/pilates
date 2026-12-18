@@ -4,7 +4,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 
 # Rutas del panel que no exigen sesión: los links de profesores llevan su propio token.
@@ -77,6 +77,11 @@ class PanelLoginMiddleware:
             request.negocio = resolver_negocio(request, membresias)
             if request.negocio is None and path != PANEL_SELECTOR:
                 return redirect(PANEL_SELECTOR)
+        elif path.startswith(PANEL_PUBLICO):
+            # Los tokens de profesores todavía son globales (A6): atienden al único negocio activo.
+            request.negocio = negocio_de_la_api()
+            if request.negocio is None:
+                return HttpResponse("Links de profesores sin negocio configurado.", status=503)
         return self.get_response(request)
 
 
