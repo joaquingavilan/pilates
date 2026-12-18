@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
 from Pilapp.models import Persona
-from Pilapp.tests.base import API_KEY, AUTH
+from Pilapp.tests.base import API_KEY, AUTH, dar_membresia
 
 ALTA = {"nombre": "X", "apellido": "Y", "telefono": "1", "hora_turno": "18:00", "fecha": "2027-01-04"}
 
@@ -60,7 +60,7 @@ class PanelLoginTests(TestCase):
         self.assertEqual(r.status_code, 302)
 
     def test_login_y_logout(self):
-        User.objects.create_user("admin", password="una-clave-larga-1")
+        dar_membresia(User.objects.create_user("admin", password="una-clave-larga-1"))
         r = self.client.post("/login/", {"username": "admin", "password": "una-clave-larga-1", "next": "/panel/alumnos/"})
         self.assertRedirects(r, "/panel/alumnos/", fetch_redirect_response=False)
         self.assertEqual(self.client.get("/panel/alumnos/").status_code, 200)

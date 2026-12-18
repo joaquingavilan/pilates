@@ -4,6 +4,7 @@ from . import views_panel
 urlpatterns = [
     # Dashboard
     path('', views_panel.panel_dashboard, name='panel_dashboard'),
+    path('negocio/', views_panel.panel_negocio_seleccionar, name='panel_negocio_seleccionar'),
     
     # Calendario
     path('calendario/', views_panel.panel_calendario, name='panel_calendario'),

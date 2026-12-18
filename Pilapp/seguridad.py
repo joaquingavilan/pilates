@@ -5,14 +5,60 @@ from functools import wraps
 from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.http import JsonResponse
+from django.shortcuts import redirect, render
 
 # Rutas del panel que no exigen sesión: los links de profesores llevan su propio token.
 PANEL_PREFIJO = "/panel/"
 PANEL_PUBLICO = ("/panel/profes/",)
+PANEL_SELECTOR = "/panel/negocio/"
+CLAVE_SESION_NEGOCIO = "negocio_activo_id"
+
+
+def membresias_activas(usuario):
+    """Membresías con las que el usuario puede operar hoy (membresía y negocio activos)."""
+    from .models import MembresiaNegocio
+
+    if not (getattr(usuario, "is_authenticated", False) and usuario.is_active):
+        return MembresiaNegocio.objects.none()
+    return (
+        MembresiaNegocio.objects.filter(usuario=usuario, activa=True, negocio__activo=True)
+        .select_related("negocio")
+        .order_by("negocio__nombre", "negocio_id")
+    )
+
+
+def resolver_negocio(request, membresias):
+    """Negocio activo de la petición, o None si hay que elegir.
+
+    El id guardado en sesión es solo una pista: se revalida en cada petición
+    contra las membresías vigentes y se descarta si ya no corresponde.
+    """
+    por_negocio = {m.negocio_id: m.negocio for m in membresias}
+    elegido = request.session.get(CLAVE_SESION_NEGOCIO)
+    if elegido in por_negocio:
+        return por_negocio[elegido]
+    request.session.pop(CLAVE_SESION_NEGOCIO, None)
+    if len(membresias) == 1:
+        return membresias[0].negocio
+    return None
+
+
+def seleccionar_negocio(request, negocio_id):
+    """Fija el negocio activo si el usuario tiene acceso vigente. Devuelve el negocio o None."""
+    try:
+        negocio_id = int(negocio_id)
+    except (TypeError, ValueError):
+        return None
+    for membresia in membresias_activas(request.user):
+        if membresia.negocio_id == negocio_id:
+            request.session[CLAVE_SESION_NEGOCIO] = negocio_id
+            return membresia.negocio
+    return None
 
 
 class PanelLoginMiddleware:
-    """Exige un usuario autenticado y activo en todo /panel/ salvo los links de profesores."""
+    """Exige un usuario autenticado y activo en todo /panel/ salvo los links de profesores,
+    y una membresía activa en un negocio activo: deja el negocio en `request.negocio`."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -23,6 +69,14 @@ class PanelLoginMiddleware:
             user = request.user
             if not (user.is_authenticated and user.is_active):
                 return redirect_to_login(request.get_full_path())
+            membresias = tuple(membresias_activas(user))
+            if not membresias:
+                request.session.pop(CLAVE_SESION_NEGOCIO, None)
+                return render(request, "registration/sin_negocio.html", status=403)
+            request.membresias = membresias
+            request.negocio = resolver_negocio(request, membresias)
+            if request.negocio is None and path != PANEL_SELECTOR:
+                return redirect(PANEL_SELECTOR)
         return self.get_response(request)
 
 

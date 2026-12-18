@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 
 from Pilapp.models import (
     Alumno, AlumnoClase, AlumnoClaseOcasional, AlumnoPaquete, AlumnoPaqueteTurno,
-    Clase, Instructor, Paquete, Persona, Turno,
+    Clase, Instructor, MembresiaNegocio, Negocio, Paquete, Persona, Turno,
 )
 
 # Lunes de referencia, siempre en el futuro respecto de los datos de prueba.
@@ -15,6 +15,17 @@ MARTES = date(2027, 1, 5)
 
 API_KEY = "clave-de-prueba"
 AUTH = {"HTTP_AUTHORIZATION": f"Bearer {API_KEY}"}
+
+
+def negocio_de_prueba():
+    return Negocio.objects.filter(slug="tupilates").first() or Negocio.objects.create(nombre="TuPilates", slug="tupilates")
+
+
+def dar_membresia(usuario, negocio=None, **campos):
+    membresia, _ = MembresiaNegocio.objects.update_or_create(
+        usuario=usuario, negocio=negocio or negocio_de_prueba(), defaults=campos
+    )
+    return membresia
 
 
 @override_settings(DJANGO_API_KEY=API_KEY)

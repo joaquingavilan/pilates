@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 class HorarioDisponible(models.Model):
@@ -794,3 +796,68 @@ class Gasto(models.Model):
 
     def __str__(self):
         return f"{self.get_categoria_display()} - Gs. {self.monto} ({self.fecha})"
+
+
+# --- Multiempresa (A2) --------------------------------------------------------
+# Mismo diseño que los restaurantes de INNIA Kitchen: el negocio (la empresa
+# cliente) y la membresía que autoriza a un usuario a operarlo. Los modelos de
+# arriba todavía no apuntan a Negocio: cada módulo (A3 a A5) agrega su campo.
+
+class TenantQuerySet(models.QuerySet):
+    """Acotado explícito a un negocio. Falla si no recibe un Negocio guardado."""
+
+    def del_negocio(self, negocio):
+        if not isinstance(negocio, Negocio) or negocio.pk is None:
+            raise TypeError(f"del_negocio() exige un Negocio guardado; recibió {negocio!r}.")
+        return self.filter(negocio=negocio)
+
+
+class Negocio(models.Model):
+    nombre = models.CharField('nombre comercial', max_length=150)
+    slug = models.SlugField('identificador', max_length=50, unique=True)
+    activo = models.BooleanField('activo', default=True, help_text='Desactivar corta el acceso al panel de este negocio.')
+    whatsapp_numero = models.CharField('número de WhatsApp', max_length=20, blank=True)
+    creado_en = models.DateTimeField('alta', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'negocio'
+        verbose_name_plural = 'negocios'
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+    def _verificar_interruptor(self):
+        """Mientras MULTIEMPRESA_HABILITADO esté apagado solo puede existir un negocio."""
+        if self._state.adding and not settings.MULTIEMPRESA_HABILITADO and Negocio.objects.exists():
+            raise ValidationError(
+                'Todavía no se puede crear un segundo negocio: el modo multiempresa está deshabilitado.',
+                code='multiempresa_deshabilitado',
+            )
+
+    def clean(self):
+        super().clean()
+        self._verificar_interruptor()
+
+    def save(self, *args, **kwargs):
+        self._verificar_interruptor()
+        super().save(*args, **kwargs)
+
+
+class MembresiaNegocio(models.Model):
+    """Autoriza a un usuario a operar un negocio."""
+
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='membresias')
+    negocio = models.ForeignKey(Negocio, on_delete=models.PROTECT, related_name='membresias')
+    activa = models.BooleanField('activa', default=True)
+    es_administrador = models.BooleanField('administrador del negocio', default=False)
+    creado_en = models.DateTimeField('alta', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'membresía'
+        verbose_name_plural = 'membresías'
+        ordering = ['negocio__nombre', 'usuario__username']
+        constraints = [models.UniqueConstraint(fields=['usuario', 'negocio'], name='membresia_negocio_unica')]
+
+    def __str__(self):
+        return f'{self.usuario} → {self.negocio}'
