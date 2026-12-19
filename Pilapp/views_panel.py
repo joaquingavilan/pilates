@@ -743,7 +743,7 @@ def panel_alumno_clase_reprogramar(request, id_alumno, id_clase_origen):
                 "fecha_destino": fecha_destino_str
             }
             
-            resultado = reprogramar_clase_datos(data)
+            resultado = reprogramar_clase_datos(data, request.negocio)
             
             if "errores" in resultado:
                 for error in resultado["errores"]:
@@ -828,7 +828,7 @@ def panel_alumno_editar_turnos(request, id_alumno):
                 "turnos_nuevos": turnos_seleccionados
             }
             
-            resultado = cambiar_turnos_paquete_datos(data)
+            resultado = cambiar_turnos_paquete_datos(data, request.negocio)
             
             if "errores" in resultado:
                 for error in resultado["errores"]:

@@ -141,11 +141,17 @@ class PanelAisladoTests(TestCase):
 
 @override_settings(PROFES_TOKENS=["secreto-profes"], MULTIEMPRESA_HABILITADO=True)
 class ProfesPorNegocioTests(TestCase):
-    def test_con_varios_negocios_activos_los_links_no_atienden(self):
+    def test_los_tokens_heredados_atienden_a_tupilates(self):
         negocio_de_prueba()
-        self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 200)
         Negocio.objects.create(nombre="Otro", slug="otro")
-        self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 503)
+        r = self.client.get("/panel/profes/secreto-profes/clases/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.wsgi_request.negocio.slug, "tupilates")
+
+    def test_sin_negocio_heredado_los_tokens_no_entran(self):
+        Negocio.objects.create(nombre="Uno", slug="uno")
+        Negocio.objects.create(nombre="Otro", slug="otro")
+        self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 403)
 
 
 class MigracionAgendaTests(TransactionTestCase):

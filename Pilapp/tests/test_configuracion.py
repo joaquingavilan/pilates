@@ -60,8 +60,16 @@ class ApiSinNegocioTests(TestCase):
         self.assertEqual(self.client.get("/obtener_ubicacion/").status_code, 503)
 
     @override_settings(DJANGO_API_KEY="clave", MULTIEMPRESA_HABILITADO=True)
-    def test_con_dos_negocios_la_api_no_elige_ninguno(self):
+    def test_con_dos_negocios_la_clave_heredada_atiende_a_tupilates(self):
         negocio_de_prueba()
+        Negocio.objects.create(nombre="Otro", slug="otro")
+        r = self.client.get("/listar_precios_paquetes/", HTTP_AUTHORIZATION="Bearer clave")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.wsgi_request.negocio.slug, "tupilates")
+
+    @override_settings(DJANGO_API_KEY="clave", MULTIEMPRESA_HABILITADO=True)
+    def test_sin_tupilates_y_con_dos_negocios_no_elige_ninguno(self):
+        Negocio.objects.create(nombre="Uno", slug="uno")
         Negocio.objects.create(nombre="Otro", slug="otro")
         r = self.client.get("/listar_precios_paquetes/", HTTP_AUTHORIZATION="Bearer clave")
         self.assertEqual(r.status_code, 503)

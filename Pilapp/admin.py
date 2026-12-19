@@ -42,3 +42,16 @@ class NegocioAdmin(admin.ModelAdmin):
 class MembresiaNegocioAdmin(admin.ModelAdmin):
     list_display = ('usuario', 'negocio', 'activa', 'es_administrador')
     list_filter = ('negocio', 'activa')
+
+
+@admin.register(CredencialAcceso)
+class CredencialAccesoAdmin(admin.ModelAdmin):
+    """Las credenciales se emiten con `manage.py crear_credencial` (el token se ve una sola vez).
+    Acá solo se consultan y se revocan desmarcando "activa"."""
+    list_display = ('nombre', 'negocio', 'tipo', 'prefijo', 'activa', 'creado_en', 'ultimo_uso_en')
+    list_filter = ('negocio', 'tipo', 'activa')
+    readonly_fields = ('negocio', 'tipo', 'prefijo', 'creado_en', 'ultimo_uso_en')
+    fields = ('nombre', 'negocio', 'tipo', 'prefijo', 'activa', 'creado_en', 'ultimo_uso_en')
+
+    def has_add_permission(self, request):
+        return False

@@ -78,10 +78,11 @@ class PanelLoginMiddleware:
             if request.negocio is None and path != PANEL_SELECTOR:
                 return redirect(PANEL_SELECTOR)
         elif path.startswith(PANEL_PUBLICO):
-            # Los tokens de profesores todavía son globales (A6): atienden al único negocio activo.
-            request.negocio = negocio_de_la_api()
+            # El token del link define el negocio; un token desconocido no entra.
+            token = path[len(PANEL_PUBLICO[0]):].split("/", 1)[0]
+            request.negocio, request.tipo_acceso_profes = acceso_de_profes(token)
             if request.negocio is None:
-                return HttpResponse("Links de profesores sin negocio configurado.", status=503)
+                return HttpResponse("Acceso denegado. Token inválido.", status=403)
         return self.get_response(request)
 
 
@@ -89,31 +90,54 @@ def _iguales(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def negocio_de_la_api():
-    """Hasta A6 la clave de la API es una sola y atiende al único negocio activo."""
+def negocio_legado():
+    """El negocio que atienden las claves de entorno (DJANGO_API_KEY, PROFES_TOKENS):
+    TuPilates, que las usa desde antes de las credenciales por negocio. Si el slug
+    configurado no existe y hay un solo negocio activo, ese."""
     from .models import Negocio
 
-    negocios = list(Negocio.objects.filter(activo=True)[:2])
-    return negocios[0] if len(negocios) == 1 else None
+    negocio = Negocio.objects.filter(activo=True, slug=settings.NEGOCIO_LEGADO_SLUG).first()
+    if negocio is None:
+        negocios = list(Negocio.objects.filter(activo=True)[:2])
+        negocio = negocios[0] if len(negocios) == 1 else None
+    return negocio
+
+
+def _token_bearer(request):
+    tipo, _, recibido = request.headers.get("Authorization", "").partition(" ")
+    return recibido.strip() if tipo.lower() == "bearer" else ""
+
+
+def negocio_de_la_api(request):
+    """Negocio que atiende una llamada a la API: el de su credencial o, con la clave
+    heredada (o sin clave, en rutas públicas), el negocio heredado."""
+    from .models import CredencialAcceso
+
+    credencial = CredencialAcceso.autenticar(_token_bearer(request), [CredencialAcceso.API])
+    return credencial.negocio if credencial else negocio_legado()
 
 
 def requiere_api_key(view):
-    """La API del bot exige `Authorization: Bearer <DJANGO_API_KEY>`.
-
-    Sin clave configurada responde 503: nunca queda abierta por omisión.
+    """La API del bot exige `Authorization: Bearer <token>`: el de una credencial de
+    tipo API (atiende a su negocio) o la clave heredada DJANGO_API_KEY (atiende al
+    negocio heredado). Sin ninguna configurada responde 503: nunca queda abierta.
     Deja en `request.negocio` el negocio que atiende la API.
     """
+    from .models import CredencialAcceso
 
     @wraps(view)
     def envoltura(request, *args, **kwargs):
+        recibido = _token_bearer(request)
+        credencial = CredencialAcceso.autenticar(recibido, [CredencialAcceso.API])
+        if credencial is not None:
+            request.negocio = credencial.negocio
+            return view(request, *args, **kwargs)
         clave = settings.DJANGO_API_KEY
-        if not clave:
+        if not clave and not CredencialAcceso.objects.filter(tipo=CredencialAcceso.API, activa=True).exists():
             return JsonResponse({"error": "API no configurada"}, status=503)
-        encabezado = request.headers.get("Authorization", "")
-        tipo, _, recibido = encabezado.partition(" ")
-        if tipo.lower() != "bearer" or not recibido or not _iguales(recibido.strip(), clave):
+        if not clave or not recibido or not _iguales(recibido, clave):
             return JsonResponse({"error": "No autorizado"}, status=401)
-        request.negocio = negocio_de_la_api()
+        request.negocio = negocio_legado()
         if request.negocio is None:
             return JsonResponse({"error": "API sin negocio configurado"}, status=503)
         return view(request, *args, **kwargs)
@@ -121,9 +145,28 @@ def requiere_api_key(view):
     return envoltura
 
 
+def acceso_de_profes(token):
+    """(negocio, tipo) de un token de link de profesoras: "profes" o "reemplazo".
+    Primero las credenciales por negocio; después los tokens heredados del entorno,
+    que atienden al negocio heredado. (None, None) si no vale."""
+    from .models import CredencialAcceso
+
+    credencial = CredencialAcceso.autenticar(token, [CredencialAcceso.PROFES, CredencialAcceso.REEMPLAZO])
+    if credencial is not None:
+        return credencial.negocio, credencial.tipo
+    if token and any(_iguales(token, t) for t in settings.PROFES_TOKENS):
+        tipo = CredencialAcceso.PROFES
+    elif token and settings.PROFES_TOKEN_REEMPLAZO and _iguales(token, settings.PROFES_TOKEN_REEMPLAZO):
+        tipo = CredencialAcceso.REEMPLAZO
+    else:
+        return None, None
+    negocio = negocio_legado()
+    return (negocio, tipo) if negocio else (None, None)
+
+
 def es_token_profe(token):
-    return any(_iguales(token, t) for t in settings.PROFES_TOKENS)
+    return acceso_de_profes(token)[1] == "profes"
 
 
 def es_token_reemplazo(token):
-    return bool(settings.PROFES_TOKEN_REEMPLAZO) and _iguales(token, settings.PROFES_TOKEN_REEMPLAZO)
+    return acceso_de_profes(token)[1] == "reemplazo"
