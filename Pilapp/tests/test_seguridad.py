@@ -90,6 +90,11 @@ class ProfesTokenTests(TestCase):
     def test_token_configurado_entra_sin_sesion(self):
         self.assertEqual(self.client.get("/panel/profes/secreto-profes/clases/").status_code, 200)
 
+    def test_todas_las_pantallas_de_profes_cargan(self):
+        for pantalla in ("clases", "pagos", "honorarios"):
+            with self.subTest(pantalla=pantalla):
+                self.assertEqual(self.client.get(f"/panel/profes/secreto-profes/{pantalla}/").status_code, 200)
+
     def test_tokens_historicos_ya_no_sirven(self):
         for token in ("acceso-profes", "acceso-profes-mat", "otro"):
             with self.subTest(token=token):
