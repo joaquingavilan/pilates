@@ -11,15 +11,21 @@ def asegurar_tabla(apps, schema_editor):
 
 
 def asignar(apps, schema_editor):
-    """Cada relación es del negocio de sus alumnos."""
+    """Cada relación es del negocio de sus alumnos. La tabla pudo haberse creado a
+    mano sin claves foráneas: una relación cuyo alumno ya no existe no tiene a quién
+    pertenecer y se borra."""
     alias = schema_editor.connection.alias
     RelacionAlumno = apps.get_model("Pilapp", "RelacionAlumno")
-    for relacion in RelacionAlumno.objects.using(alias).filter(negocio__isnull=True).select_related("id_alumno_1", "id_alumno_2"):
-        if relacion.id_alumno_1.negocio_id != relacion.id_alumno_2.negocio_id:
-            raise RuntimeError(f"La relación {relacion.pk} une alumnos de negocios distintos.")
-        relacion.negocio_id = relacion.id_alumno_1.negocio_id
-        relacion.save(update_fields=["negocio"])
-
+    negocio_de = dict(apps.get_model("Pilapp", "Alumno").objects.using(alias).values_list("id_alumno", "negocio_id"))
+    pendientes = RelacionAlumno.objects.using(alias).filter(negocio__isnull=True)
+    for pk, alumno_1, alumno_2 in pendientes.values_list("pk", "id_alumno_1_id", "id_alumno_2_id"):
+        negocio_1, negocio_2 = negocio_de.get(alumno_1), negocio_de.get(alumno_2)
+        if negocio_1 is None or negocio_2 is None:
+            RelacionAlumno.objects.using(alias).filter(pk=pk).delete()
+        elif negocio_1 != negocio_2:
+            raise RuntimeError(f"La relación {pk} une alumnos de negocios distintos.")
+        else:
+            RelacionAlumno.objects.using(alias).filter(pk=pk).update(negocio_id=negocio_1)
 
 class Migration(migrations.Migration):
     dependencies = [("Pilapp", "0023_administracion_negocio_obligatorio")]
