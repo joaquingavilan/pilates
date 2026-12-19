@@ -59,7 +59,7 @@ def panel_dashboard(request):
         'alumnos_regulares': Alumno.objects.del_negocio(request.negocio).filter(estado='regular').count(),
         'alumnos_ocasionales': Alumno.objects.del_negocio(request.negocio).filter(estado='ocasional').count(),
         'clases_hoy': Clase.objects.del_negocio(request.negocio).filter(fecha=hoy).count(),
-        'pagos_pendientes': AlumnoPaquete.objects.filter(estado_pago='pendiente').count(),
+        'pagos_pendientes': AlumnoPaquete.objects.del_negocio(request.negocio).filter(estado_pago='pendiente').count(),
         'clases_semana': Clase.objects.del_negocio(request.negocio).filter(fecha__gte=inicio_semana, fecha__lte=fin_semana).count(),
         'asistencias_semana': AlumnoClase.objects.del_negocio(request.negocio).filter(
             id_clase__fecha__gte=inicio_semana,
@@ -71,7 +71,7 @@ def panel_dashboard(request):
             id_clase__fecha__lte=fin_semana,
             estado='faltó'
         ).count(),
-        'prospectos_nuevos': ClienteProspecto.objects.filter(
+        'prospectos_nuevos': ClienteProspecto.objects.del_negocio(request.negocio).filter(
             fecha_contacto__gte=inicio_semana
         ).count(),
     }
@@ -243,7 +243,7 @@ def panel_vencimientos(request):
     filtro_restantes = request.GET.get('filtro_restantes')
     filtro_estado = request.GET.get('filtro_estado', 'activo')
     
-    paquetes_activos = AlumnoPaquete.objects.filter(estado='activo').select_related('id_alumno__id_persona', 'id_paquete')
+    paquetes_activos = AlumnoPaquete.objects.del_negocio(request.negocio).filter(estado='activo').select_related('id_alumno__id_persona', 'id_paquete')
     
     for paquete in paquetes_activos:
         clases_usadas = AlumnoClase.objects.del_negocio(request.negocio).filter(
@@ -335,7 +335,7 @@ def panel_alumnos(request):
     
     # Obtener turnos por alumno (solo paquetes activos)
     turnos_por_alumno = {}
-    asignaciones = AlumnoPaqueteTurno.objects.filter(
+    asignaciones = AlumnoPaqueteTurno.objects.del_negocio(request.negocio).filter(
         id_alumno_paquete__estado='activo'
     ).select_related('id_turno', 'id_alumno_paquete__id_alumno')
     
@@ -351,7 +351,7 @@ def panel_alumnos(request):
     
     # Agregar paquete activo y turnos a cada alumno
     for alumno in alumnos:
-        alumno.paquete_activo = AlumnoPaquete.objects.filter(
+        alumno.paquete_activo = AlumnoPaquete.objects.del_negocio(request.negocio).filter(
             id_alumno=alumno, estado='activo'
         ).select_related('id_paquete').first()
         alumno.turnos = turnos_por_alumno.get(alumno.id_alumno, [])
@@ -502,7 +502,7 @@ def panel_alumno_editar(request, id_alumno):
 def panel_alumno_paquete_eliminar(request, id_alumno, id_alumno_paquete):
     """Vista para eliminar un paquete."""
     from .models import AlumnoPaquete
-    paquete_alumno = get_object_or_404(AlumnoPaquete, id_alumno_paquete=id_alumno_paquete, id_alumno_id=id_alumno)
+    paquete_alumno = get_object_or_404(AlumnoPaquete.objects.del_negocio(request.negocio), id_alumno_paquete=id_alumno_paquete, id_alumno_id=id_alumno)
     
     with transaction.atomic():
         # Al eliminar el paquete (on_delete=CASCADE suele estar en las dependencias, pero lo hacemos explícito por las dudas)
@@ -523,7 +523,7 @@ def panel_alumno_paquete_editar(request, id_alumno, id_alumno_paquete):
     """Vista para editar el paquete, estado y pago."""
     from .models import AlumnoPaquete, Paquete
     if request.method == "POST":
-        paquete = get_object_or_404(AlumnoPaquete, id_alumno_paquete=id_alumno_paquete, id_alumno_id=id_alumno)
+        paquete = get_object_or_404(AlumnoPaquete.objects.del_negocio(request.negocio), id_alumno_paquete=id_alumno_paquete, id_alumno_id=id_alumno)
         nuevo_estado = request.POST.get("estado")
         nuevo_estado_pago = request.POST.get("estado_pago")
         nuevo_id_paquete = request.POST.get("id_paquete")
@@ -600,7 +600,7 @@ def panel_alumno_pago_editar(request, id_alumno, id_pago):
         fecha_str = request.POST.get("fecha")
         if fecha_str:
             try:
-                pago = get_object_or_404(Pago, id_pago=id_pago)
+                pago = get_object_or_404(Pago.objects.del_negocio(request.negocio), id_pago=id_pago)
                 fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
                 pago.fecha = fecha_obj
                 pago.save()
@@ -681,7 +681,7 @@ def panel_alumno_clase_crear(request, id_alumno):
                     return redirect("panel_alumno_detalle", id_alumno=id_alumno)
                     
                 # Buscar el paquete activo más reciente para asociarlo (o crearlo como ocasional si no hay)
-                paquete_activo = AlumnoPaquete.objects.filter(id_alumno_id=id_alumno, estado='activo').order_by('-id_alumno_paquete').first()
+                paquete_activo = AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno_id=id_alumno, estado='activo').order_by('-id_alumno_paquete').first()
                 
                 if paquete_activo:
                     # Verificar duplicado
@@ -793,7 +793,7 @@ def panel_alumno_editar_turnos(request, id_alumno):
     from .views import cambiar_turnos_paquete_datos
     
     alumno = get_object_or_404(Alumno.objects.del_negocio(request.negocio), id_alumno=id_alumno)
-    alumno_paquete = AlumnoPaquete.objects.filter(id_alumno=alumno, estado='activo').order_by('-id_alumno_paquete').first()
+    alumno_paquete = AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno=alumno, estado='activo').order_by('-id_alumno_paquete').first()
     
     if not alumno_paquete:
         messages.error(request, "La alumna no tiene un paquete activo al cual editarle los turnos.")
@@ -815,7 +815,7 @@ def panel_alumno_editar_turnos(request, id_alumno):
     turnos_reformer = {k: v for k, v in turnos_reformer.items() if v}
     turnos_mat = {k: v for k, v in turnos_mat.items() if v}
     
-    turnos_asignados_ids = AlumnoPaqueteTurno.objects.filter(id_alumno_paquete=alumno_paquete).values_list('id_turno_id', flat=True)
+    turnos_asignados_ids = AlumnoPaqueteTurno.objects.del_negocio(request.negocio).filter(id_alumno_paquete=alumno_paquete).values_list('id_turno_id', flat=True)
     
     if request.method == "POST":
         turnos_seleccionados = request.POST.getlist("turnos")
@@ -858,7 +858,7 @@ def panel_alumno_detalle(request, id_alumno):
 
     # Paquetes del alumno (ordenados por "más reciente" usando el PK)
     paquetes = (
-        AlumnoPaquete.objects
+        AlumnoPaquete.objects.del_negocio(request.negocio)
         .filter(id_alumno=alumno)
         .select_related('id_paquete')
         .order_by('-id_alumno_paquete')
@@ -873,7 +873,7 @@ def panel_alumno_detalle(request, id_alumno):
     restante_ultimo = None
     if ultimo_paquete:
         total_pagado_ultimo = (
-            PagoAlumno.objects
+            PagoAlumno.objects.del_negocio(request.negocio)
             .filter(id_alumno_paquete=ultimo_paquete, id_pago__estado__in=['pagado', 'parcial'])
             .aggregate(total=Sum('id_pago__monto'))
             .get('total') or Decimal('0')
@@ -891,7 +891,7 @@ def panel_alumno_detalle(request, id_alumno):
         paquete.porcentaje_uso = (paquete.clases_usadas / total * 100) if total > 0 else 0
 
     # Turnos asignados (solo paquetes activos)
-    turnos = AlumnoPaqueteTurno.objects.filter(
+    turnos = AlumnoPaqueteTurno.objects.del_negocio(request.negocio).filter(
         id_alumno_paquete__id_alumno=alumno,
         id_alumno_paquete__estado='activo'
     ).select_related('id_turno')
@@ -932,7 +932,7 @@ def panel_alumno_detalle(request, id_alumno):
     historial_clases.sort(key=lambda x: x['fecha'], reverse=True)
 
     # Pagos (ya lo tenías bien)
-    pagos = PagoAlumno.objects.filter(
+    pagos = PagoAlumno.objects.del_negocio(request.negocio).filter(
         id_alumno_paquete__id_alumno=alumno
     ).select_related('id_pago', 'id_alumno_paquete__id_paquete').order_by('-id_pago__fecha')
 
@@ -1030,7 +1030,7 @@ def panel_clase_detalle(request, id_clase):
     from .models import AlumnoPaquete
     for ac in alumnos_regulares:
         ac.es_nuevo = False
-        num_paquetes = AlumnoPaquete.objects.filter(id_alumno=ac.id_alumno_paquete.id_alumno).count()
+        num_paquetes = AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno=ac.id_alumno_paquete.id_alumno).count()
         if num_paquetes == 1:
             primera_clase = AlumnoClase.objects.del_negocio(request.negocio).filter(
                 id_alumno_paquete=ac.id_alumno_paquete
@@ -1064,7 +1064,7 @@ def panel_turnos(request):
     
     # Contar alumnos por turno (solo paquetes activos)
     conteo = {}
-    asignaciones = AlumnoPaqueteTurno.objects.filter(
+    asignaciones = AlumnoPaqueteTurno.objects.del_negocio(request.negocio).filter(
         id_alumno_paquete__estado='activo'
     ).values('id_turno').annotate(total=Count('id_turno'))
     
@@ -1102,7 +1102,7 @@ def panel_pagos(request):
     estado_pago = request.GET.get('estado', '')
     estado_paquete = request.GET.get('estado_paquete', '')
     
-    paquetes = AlumnoPaquete.objects.select_related(
+    paquetes = AlumnoPaquete.objects.del_negocio(request.negocio).select_related(
         'id_alumno__id_persona', 'id_paquete'
     ).order_by('-fecha_inicio')
     
@@ -1118,7 +1118,7 @@ def panel_pagos(request):
         
         # Calcular total pagado
         total_pagado = (
-            PagoAlumno.objects
+            PagoAlumno.objects.del_negocio(request.negocio)
             .filter(id_alumno_paquete=paquete, id_pago__estado__in=["pagado", "parcial"])
             .aggregate(total=Sum("id_pago__monto"))
             .get("total") or Decimal("0")
@@ -1142,7 +1142,7 @@ def panel_prospectos(request):
     """Lista de prospectos."""
     estado = request.GET.get('estado', '')
     
-    prospectos = ClienteProspecto.objects.all().order_by('-fecha_contacto')
+    prospectos = ClienteProspecto.objects.del_negocio(request.negocio).all().order_by('-fecha_contacto')
     
     if estado:
         prospectos = prospectos.filter(estado=estado)
@@ -1221,7 +1221,7 @@ def api_turno_alumnos(request, id_turno):
     # Obtener alumnos que tienen este turno asignado en su paquete
     from .models import AlumnoPaqueteTurno
     
-    asignaciones = AlumnoPaqueteTurno.objects.filter(
+    asignaciones = AlumnoPaqueteTurno.objects.del_negocio(request.negocio).filter(
         id_turno=turno,
         id_alumno_paquete__estado='activo'
     ).select_related(
@@ -1261,11 +1261,11 @@ def panel_alumno_eliminar(request, id_alumno):
     razon_social_val = (persona.razon_social or "").strip() if persona else ""
 
     paquete_ids = list(
-        AlumnoPaquete.objects.filter(id_alumno=alumno).values_list("id_alumno_paquete", flat=True)
+        AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno=alumno).values_list("id_alumno_paquete", flat=True)
     )
 
     turnos_str_list = []
-    paquetes_activos = AlumnoPaquete.objects.filter(id_alumno=alumno, estado='activo')
+    paquetes_activos = AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno=alumno, estado='activo')
     for paq in paquetes_activos:
         for apt in paq.alumnopaqueteturno_set.all():
             turnos_str_list.append(f"{apt.id_turno.dia} {apt.id_turno.horario.strftime('%H:%M')} {apt.id_turno.disciplina}")
@@ -1273,7 +1273,8 @@ def panel_alumno_eliminar(request, id_alumno):
     horarios_str = ", ".join(turnos_str_list) if turnos_str_list else "Sin turnos"
 
     with transaction.atomic():
-        ExAlumno.objects.create(
+        ExAlumno.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             nombre=persona.nombre if persona else "Desconocido",
             apellido=persona.apellido if persona else "Desconocido",
             telefono=telefono,
@@ -1282,7 +1283,7 @@ def panel_alumno_eliminar(request, id_alumno):
 
         # 1) PRESERVAR FACTURACIÓN: Guardar nombre, ruc y razón social en los registros de PagoAlumno
         # y desvincular de Alumno y AlumnoPaquete para que queden guardados como constancia contable.
-        pagos_alumno = PagoAlumno.objects.filter(
+        pagos_alumno = PagoAlumno.objects.del_negocio(request.negocio).filter(
             Q(id_alumno=alumno) | Q(id_alumno_paquete_id__in=paquete_ids)
         )
         for pa in pagos_alumno:
@@ -1308,7 +1309,7 @@ def panel_alumno_eliminar(request, id_alumno):
 
         # 4) Limpiar prospecto por teléfono
         if telefono:
-            ClienteProspecto.objects.filter(telefono=telefono).delete()
+            ClienteProspecto.objects.del_negocio(request.negocio).filter(telefono=telefono).delete()
 
     messages.success(request, f"Alumno '{nombre_completo}' eliminado. Sus datos de facturación se conservan como constancia.")
     return redirect("panel_alumnos")
@@ -1324,7 +1325,7 @@ def _generar_nro_pago(alumno_paquete: AlumnoPaquete) -> str:
 def _total_pagado_paquete(alumno_paquete: AlumnoPaquete) -> Decimal:
     # Suma de pagos asociados al paquete.
     # Tomamos pagos 'pagado' y 'parcial'. Si tuvieras 'pendiente' en pagos reales, podrías excluirlo.
-    qs = PagoAlumno.objects.filter(id_alumno_paquete=alumno_paquete).select_related("id_pago")
+    qs = PagoAlumno.objects.del_negocio(alumno_paquete.negocio).filter(id_alumno_paquete=alumno_paquete).select_related("id_pago")
     total = Decimal("0")
     for pa in qs:
         if pa.id_pago and pa.id_pago.estado in ("pagado", "parcial"):
@@ -1389,8 +1390,7 @@ def panel_registrar_pago_alumno(request, id_alumno):
     id_alumno_paquete = request.POST.get("id_alumno_paquete")
     
     if id_alumno_paquete:
-        alumno_paquete = get_object_or_404(
-            AlumnoPaquete,
+        alumno_paquete = get_object_or_404(AlumnoPaquete.objects.del_negocio(request.negocio),
             id_alumno_paquete=id_alumno_paquete,
             id_alumno=alumno
         )
@@ -1426,7 +1426,7 @@ def panel_registrar_pago_alumno(request, id_alumno):
         costo = alumno_paquete.id_paquete.costo or Decimal("0")
 
         total_pagado_antes = (
-            PagoAlumno.objects
+            PagoAlumno.objects.del_negocio(request.negocio)
             .filter(id_alumno_paquete=alumno_paquete, id_pago__estado__in=["pagado", "parcial"])
             .aggregate(total=Sum("id_pago__monto"))
             .get("total") or Decimal("0")
@@ -1441,7 +1441,8 @@ def panel_registrar_pago_alumno(request, id_alumno):
         estado_pago_creado = "pagado"
         nro_pago = f"ADV-{alumno.id_alumno}-{timezone.now().strftime('%Y%m%d-%H%M%S')}"
 
-    pago = Pago.objects.create(
+    pago = Pago.objects.del_negocio(request.negocio).create(
+        negocio=request.negocio,
         fecha=timezone.localdate(),
         monto=monto,
         metodo_pago=metodo_pago,
@@ -1454,7 +1455,7 @@ def panel_registrar_pago_alumno(request, id_alumno):
     ruc_al = alumno.id_persona.ruc if alumno and alumno.id_persona else None
     rs_al = alumno.id_persona.razon_social if alumno and alumno.id_persona else None
 
-    PagoAlumno.objects.create(
+    PagoAlumno.objects.del_negocio(request.negocio).create(
         id_pago=pago,
         id_alumno=alumno,
         id_alumno_paquete=alumno_paquete,
@@ -1467,7 +1468,7 @@ def panel_registrar_pago_alumno(request, id_alumno):
     if alumno_paquete:
         # Volvemos a calcular el total pagado (incluyendo el actual)
         total_nuevo = (
-            PagoAlumno.objects
+            PagoAlumno.objects.del_negocio(request.negocio)
             .filter(id_alumno_paquete=alumno_paquete, id_pago__estado__in=["pagado", "parcial"])
             .aggregate(total=Sum("id_pago__monto"))
             .get("total") or Decimal("0")
@@ -1690,7 +1691,7 @@ def profes_clases_hoy(request, token):
 
     from .models import HonorarioInstructor
     
-    honorarios_hoy = HonorarioInstructor.objects.filter(fecha=hoy)
+    honorarios_hoy = HonorarioInstructor.objects.del_negocio(request.negocio).filter(fecha=hoy)
     
     return render(request, "admin_panel/profes/clases_hoy.html", {
         "honorarios_hoy": honorarios_hoy,
@@ -1725,7 +1726,7 @@ def profes_marcar_asistencia(request, token):
                 
                 # REASIGNACIÓN AUTOMÁTICA SI EL PAQUETE ESTÁ EXPIRADO
                 if rel.id_alumno_paquete.estado == 'expirado':
-                    paquete_activo = AlumnoPaquete.objects.filter(
+                    paquete_activo = AlumnoPaquete.objects.del_negocio(request.negocio).filter(
                         id_alumno=rel.id_alumno_paquete.id_alumno,
                         estado='activo'
                     ).first()
@@ -1777,7 +1778,7 @@ def profes_pagos(request, token):
         return HttpResponse("Acceso denegado.", status=403)
         
     # All active packages to show in datalist
-    paquetes = AlumnoPaquete.objects.filter(
+    paquetes = AlumnoPaquete.objects.del_negocio(request.negocio).filter(
         estado='activo'
     ).select_related('id_alumno__id_persona', 'id_paquete')
     
@@ -1816,10 +1817,11 @@ def profes_registrar_pago(request, token):
         
         if id_alumno_paquete:
             # Pago asociado a un paquete real
-            paquete_actual = AlumnoPaquete.objects.get(pk=id_alumno_paquete)
+            paquete_actual = AlumnoPaquete.objects.del_negocio(request.negocio).get(pk=id_alumno_paquete)
             
             # Asumimos que salda la deuda (si el frontend no maneja renovar por ahora)
-            nuevo_pago = Pago.objects.create(
+            nuevo_pago = Pago.objects.del_negocio(request.negocio).create(
+                negocio=request.negocio,
                 fecha=fecha,
                 monto=monto,
                 metodo_pago=metodo_pago,
@@ -1831,7 +1833,7 @@ def profes_registrar_pago(request, token):
             ruc_al = p_alumno.id_persona.ruc if p_alumno and p_alumno.id_persona else None
             rs_al = p_alumno.id_persona.razon_social if p_alumno and p_alumno.id_persona else None
 
-            PagoAlumno.objects.create(
+            PagoAlumno.objects.del_negocio(request.negocio).create(
                 id_pago=nuevo_pago,
                 id_alumno=p_alumno,
                 id_alumno_paquete=paquete_actual,
@@ -1847,7 +1849,8 @@ def profes_registrar_pago(request, token):
             # Pago genérico/manual sin paquete asociado
             # Creamos un pago genérico con comprobante/notas
             observaciones_completas = f"Alumna (manual): {alumna_nombre} | Concepto: {concepto} | {observaciones_pago}"
-            nuevo_pago = Pago.objects.create(
+            nuevo_pago = Pago.objects.del_negocio(request.negocio).create(
+                negocio=request.negocio,
                 fecha=fecha,
                 monto=monto,
                 metodo_pago=metodo_pago,
@@ -1868,7 +1871,7 @@ def profes_registrar_pago(request, token):
 @require_POST
 def panel_pago_actualizar_factura(request, id_pago):
     try:
-        pago = get_object_or_404(Pago, pk=id_pago)
+        pago = get_object_or_404(Pago.objects.del_negocio(request.negocio), pk=id_pago)
         nro_factura = request.POST.get("nro_factura", "").strip()
         
         if nro_factura:
@@ -1886,10 +1889,10 @@ def panel_pago_actualizar_factura(request, id_pago):
 @require_POST
 def panel_pago_eliminar(request, id_pago):
     try:
-        pago = get_object_or_404(Pago, pk=id_pago)
+        pago = get_object_or_404(Pago.objects.del_negocio(request.negocio), pk=id_pago)
         
         # Revert AlumnoPaquete status if it exists
-        pago_alumnos = PagoAlumno.objects.filter(id_pago=pago)
+        pago_alumnos = PagoAlumno.objects.del_negocio(request.negocio).filter(id_pago=pago)
         for pa in pago_alumnos:
             paquete = pa.id_alumno_paquete
             if paquete:
@@ -1918,7 +1921,7 @@ def panel_resumen_pagos(request):
     _, last_day = calendar.monthrange(mes_actual.year, mes_actual.month)
     fin_mes = mes_actual.replace(day=last_day)
     
-    pagos = Pago.objects.filter(
+    pagos = Pago.objects.del_negocio(request.negocio).filter(
         fecha__gte=mes_actual,
         fecha__lte=fin_mes,
         estado__in=["pagado", "parcial"]
@@ -1948,20 +1951,20 @@ def panel_resumen_pagos(request):
     total_general = total_efectivo + total_transferencia
     
     # Ventas de productos del mes
-    ventas_mes = MovimientoProducto.objects.filter(
+    ventas_mes = MovimientoProducto.objects.del_negocio(request.negocio).filter(
         tipo='venta',
         fecha__gte=mes_actual,
         fecha__lte=fin_mes
     ).aggregate(total=Sum("monto_total"))["total"] or Decimal("0")
     
     # Gastos operativos del mes
-    gastos_mes = Gasto.objects.filter(
+    gastos_mes = Gasto.objects.del_negocio(request.negocio).filter(
         fecha__gte=mes_actual,
         fecha__lte=fin_mes
     ).aggregate(total=Sum("monto"))["total"] or Decimal("0")
     
     # Honorarios de profes del mes
-    honorarios_mes = HonorarioInstructor.objects.filter(
+    honorarios_mes = HonorarioInstructor.objects.del_negocio(request.negocio).filter(
         fecha__gte=mes_actual,
         fecha__lte=fin_mes
     ).aggregate(total=Sum("monto_total"))["total"] or Decimal("0")
@@ -1983,21 +1986,21 @@ def panel_resumen_pagos(request):
         _, m_last_day = calendar.monthrange(year, month)
         m_end = date(year, month, m_last_day)
         
-        m_ing_clases = Pago.objects.filter(
+        m_ing_clases = Pago.objects.del_negocio(request.negocio).filter(
             fecha__gte=m_start, fecha__lte=m_end, estado__in=["pagado", "parcial"]
         ).aggregate(total=Sum("monto"))["total"] or Decimal("0")
         
-        m_ing_ventas = MovimientoProducto.objects.filter(
+        m_ing_ventas = MovimientoProducto.objects.del_negocio(request.negocio).filter(
             tipo='venta', fecha__gte=m_start, fecha__lte=m_end
         ).aggregate(total=Sum("monto_total"))["total"] or Decimal("0")
         
         m_total_ing = m_ing_clases + m_ing_ventas
         
-        m_gastos = Gasto.objects.filter(
+        m_gastos = Gasto.objects.del_negocio(request.negocio).filter(
             fecha__gte=m_start, fecha__lte=m_end
         ).aggregate(total=Sum("monto"))["total"] or Decimal("0")
         
-        m_honorarios = HonorarioInstructor.objects.filter(
+        m_honorarios = HonorarioInstructor.objects.del_negocio(request.negocio).filter(
             fecha__gte=m_start, fecha__lte=m_end
         ).aggregate(total=Sum("monto_total"))["total"] or Decimal("0")
         
@@ -2022,7 +2025,7 @@ def panel_resumen_pagos(request):
     chart_neto = [m["neto"] for m in meses_historial]
     
     # Desglose de Gastos por categoría para el mes actual
-    gastos_por_cat = Gasto.objects.filter(
+    gastos_por_cat = Gasto.objects.del_negocio(request.negocio).filter(
         fecha__gte=mes_actual, fecha__lte=fin_mes
     ).values("categoria").annotate(total=Sum("monto")).order_by("-total")
     
@@ -2063,7 +2066,7 @@ def panel_ex_alumnos(request):
     query = request.GET.get('q', '').strip()
     dia = request.GET.get('dia', '').strip()
     
-    ex_alumnos = ExAlumno.objects.all().order_by('-fecha_baja')
+    ex_alumnos = ExAlumno.objects.del_negocio(request.negocio).all().order_by('-fecha_baja')
     
     if query:
         ex_alumnos = ex_alumnos.filter(
@@ -2101,7 +2104,8 @@ def profes_registrar_honorario(request, token):
     try:
         fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
         
-        HonorarioInstructor.objects.create(
+        HonorarioInstructor.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             nombre_profesora=nombre_profesora,
             fecha=fecha,
             turno=turno,
@@ -2133,7 +2137,7 @@ def panel_honorarios_resumen(request):
         año, mes = timezone.now().year, timezone.now().month
         
     # 1. Obtener honorarios del mes seleccionado
-    honorarios = HonorarioInstructor.objects.filter(
+    honorarios = HonorarioInstructor.objects.del_negocio(request.negocio).filter(
         fecha__year=año,
         fecha__month=mes
     ).order_by('fecha')
@@ -2245,7 +2249,8 @@ def panel_registrar_honorario(request):
     try:
         fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
         
-        HonorarioInstructor.objects.create(
+        HonorarioInstructor.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             nombre_profesora=nombre_profesora,
             fecha=fecha,
             turno=turno,
@@ -2278,7 +2283,7 @@ def profes_honorarios(request, token):
     else:
         hoy = timezone.now().date()
         
-    honorarios_hoy = HonorarioInstructor.objects.filter(fecha=hoy)
+    honorarios_hoy = HonorarioInstructor.objects.del_negocio(request.negocio).filter(fecha=hoy)
     
     return render(request, "admin_panel/profes/honorarios.html", {
         "honorarios_hoy": honorarios_hoy,
@@ -2291,7 +2296,7 @@ def panel_eliminar_honorario(request):
     from .models import HonorarioInstructor
     id_honorario = request.POST.get("id_honorario")
     try:
-        h = HonorarioInstructor.objects.get(pk=id_honorario)
+        h = HonorarioInstructor.objects.del_negocio(request.negocio).get(pk=id_honorario)
         h.delete()
         messages.success(request, "Honorario eliminado correctamente.")
     except Exception as e:
@@ -2315,7 +2320,7 @@ def profes_eliminar_honorario(request, token):
         
     id_honorario = request.POST.get("id_honorario")
     try:
-        h = HonorarioInstructor.objects.get(pk=id_honorario)
+        h = HonorarioInstructor.objects.del_negocio(request.negocio).get(pk=id_honorario)
         h.delete()
         messages.success(request, "Honorario eliminado correctamente.")
     except Exception as e:
@@ -2336,27 +2341,29 @@ def panel_inventario(request):
     """
     Vista del estante de inventario: productos, stock disponible, ventas y movimientos.
     """
-    if not Producto.objects.exists():
-        p1 = Producto.objects.create(
+    if not Producto.objects.del_negocio(request.negocio).exists():
+        p1 = Producto.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             nombre="Medias Antideslizantes",
             descripcion="Medias especiales antideslizantes para pilates",
             precio_venta=Decimal("40000"),
             stock_actual=12
         )
-        MovimientoProducto.objects.create(
+        MovimientoProducto.objects.del_negocio(request.negocio).create(
             producto=p1,
             tipo='entrada',
             cantidad=12,
             monto_total=Decimal("0"),
             observaciones="Carga inicial de stock"
         )
-        p2 = Producto.objects.create(
+        p2 = Producto.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             nombre="Yoga Mat",
             descripcion="Mat / Colchoneta para ejercicios de suelo y mat",
             precio_venta=Decimal("120000"),
             stock_actual=5
         )
-        MovimientoProducto.objects.create(
+        MovimientoProducto.objects.del_negocio(request.negocio).create(
             producto=p2,
             tipo='entrada',
             cantidad=5,
@@ -2364,7 +2371,7 @@ def panel_inventario(request):
             observaciones="Carga inicial de stock"
         )
 
-    productos = Producto.objects.filter(activo=True).order_by("nombre")
+    productos = Producto.objects.del_negocio(request.negocio).filter(activo=True).order_by("nombre")
     
     total_productos = productos.count()
     total_unidades = sum(p.stock_actual for p in productos)
@@ -2376,13 +2383,13 @@ def panel_inventario(request):
     _, last_day = calendar.monthrange(hoy.year, hoy.month)
     mes_fin = hoy.replace(day=last_day)
     
-    ventas_mes = MovimientoProducto.objects.filter(
+    ventas_mes = MovimientoProducto.objects.del_negocio(request.negocio).filter(
         tipo='venta',
         fecha__gte=mes_inicio,
         fecha__lte=mes_fin
     ).aggregate(total=Sum("monto_total"))["total"] or Decimal("0")
     
-    movimientos = MovimientoProducto.objects.select_related(
+    movimientos = MovimientoProducto.objects.del_negocio(request.negocio).select_related(
         'producto', 'id_alumno__id_persona'
     ).order_by("-fecha", "-id_movimiento")[:50]
     
@@ -2422,7 +2429,8 @@ def panel_producto_crear(request):
     except ValueError:
         stock = 0
         
-    producto = Producto.objects.create(
+    producto = Producto.objects.del_negocio(request.negocio).create(
+        negocio=request.negocio,
         nombre=nombre,
         descripcion=descripcion if descripcion else None,
         precio_venta=precio,
@@ -2430,7 +2438,7 @@ def panel_producto_crear(request):
     )
     
     if stock > 0:
-        MovimientoProducto.objects.create(
+        MovimientoProducto.objects.del_negocio(request.negocio).create(
             producto=producto,
             tipo='entrada',
             cantidad=stock,
@@ -2445,7 +2453,7 @@ def panel_producto_crear(request):
 
 @require_POST
 def panel_producto_editar(request, id_producto):
-    producto = get_object_or_404(Producto, id_producto=id_producto)
+    producto = get_object_or_404(Producto.objects.del_negocio(request.negocio), id_producto=id_producto)
     nombre = request.POST.get("nombre", "").strip()
     descripcion = request.POST.get("descripcion", "").strip()
     precio_str = request.POST.get("precio_venta", "0").replace(".", "").replace(",", "").strip()
@@ -2465,7 +2473,7 @@ def panel_producto_editar(request, id_producto):
             nuevo_stock = int(stock_str)
             diferencia = nuevo_stock - producto.stock_actual
             if diferencia != 0:
-                MovimientoProducto.objects.create(
+                MovimientoProducto.objects.del_negocio(request.negocio).create(
                     producto=producto,
                     tipo='entrada' if diferencia > 0 else 'venta',
                     cantidad=abs(diferencia),
@@ -2483,7 +2491,7 @@ def panel_producto_editar(request, id_producto):
 
 @require_POST
 def panel_producto_eliminar(request, id_producto):
-    producto = get_object_or_404(Producto, id_producto=id_producto)
+    producto = get_object_or_404(Producto.objects.del_negocio(request.negocio), id_producto=id_producto)
     producto.activo = False
     producto.save()
     messages.success(request, f"Producto '{producto.nombre}' quitado del estante.")
@@ -2501,7 +2509,7 @@ def panel_producto_agregar_stock(request):
     observaciones = request.POST.get("observaciones", "").strip()
     fecha_str = request.POST.get("fecha")
     
-    producto = get_object_or_404(Producto, id_producto=id_producto)
+    producto = get_object_or_404(Producto.objects.del_negocio(request.negocio), id_producto=id_producto)
     
     try:
         cantidad = int(cantidad_str)
@@ -2527,7 +2535,7 @@ def panel_producto_agregar_stock(request):
     producto.stock_actual += cantidad
     producto.save()
     
-    MovimientoProducto.objects.create(
+    MovimientoProducto.objects.del_negocio(request.negocio).create(
         producto=producto,
         tipo='entrada',
         cantidad=cantidad,
@@ -2538,7 +2546,8 @@ def panel_producto_agregar_stock(request):
     )
     
     if costo_total > 0:
-        Gasto.objects.create(
+        Gasto.objects.del_negocio(request.negocio).create(
+            negocio=request.negocio,
             fecha=fecha,
             categoria='compra_stock',
             descripcion=f"Compra/Reposición de {cantidad}x {producto.nombre}",
@@ -2565,7 +2574,7 @@ def panel_producto_registrar_venta(request):
     fecha_str = request.POST.get("fecha")
     observaciones = request.POST.get("observaciones", "").strip()
     
-    producto = get_object_or_404(Producto, id_producto=id_producto)
+    producto = get_object_or_404(Producto.objects.del_negocio(request.negocio), id_producto=id_producto)
     
     try:
         cantidad = int(cantidad_str)
@@ -2603,7 +2612,7 @@ def panel_producto_registrar_venta(request):
     producto.stock_actual -= cantidad
     producto.save()
     
-    MovimientoProducto.objects.create(
+    MovimientoProducto.objects.del_negocio(request.negocio).create(
         producto=producto,
         tipo='venta',
         cantidad=cantidad,
@@ -2622,7 +2631,7 @@ def panel_producto_registrar_venta(request):
 
 @require_POST
 def panel_producto_movimiento_eliminar(request, id_movimiento):
-    mov = get_object_or_404(MovimientoProducto, id_movimiento=id_movimiento)
+    mov = get_object_or_404(MovimientoProducto.objects.del_negocio(request.negocio), id_movimiento=id_movimiento)
     if mov.tipo == 'entrada':
         mov.producto.stock_actual = max(0, mov.producto.stock_actual - mov.cantidad)
     elif mov.tipo == 'venta':
@@ -2655,7 +2664,7 @@ def panel_gastos(request):
     _, last_day = calendar.monthrange(mes_actual.year, mes_actual.month)
     fin_mes = mes_actual.replace(day=last_day)
     
-    gastos = Gasto.objects.filter(fecha__gte=mes_actual, fecha__lte=fin_mes)
+    gastos = Gasto.objects.del_negocio(request.negocio).filter(fecha__gte=mes_actual, fecha__lte=fin_mes)
     
     categoria_filtro = request.GET.get("categoria", "")
     if categoria_filtro:
@@ -2665,7 +2674,7 @@ def panel_gastos(request):
     
     total_gastos = gastos.aggregate(total=Sum("monto"))["total"] or Decimal("0")
     
-    gastos_mes_completo = Gasto.objects.filter(fecha__gte=mes_actual, fecha__lte=fin_mes)
+    gastos_mes_completo = Gasto.objects.del_negocio(request.negocio).filter(fecha__gte=mes_actual, fecha__lte=fin_mes)
     total_servicios = gastos_mes_completo.filter(categoria="servicios").aggregate(total=Sum("monto"))["total"] or Decimal("0")
     total_mantenimiento = gastos_mes_completo.filter(categoria="mantenimiento").aggregate(total=Sum("monto"))["total"] or Decimal("0")
     total_insumos = gastos_mes_completo.filter(categoria="insumos").aggregate(total=Sum("monto"))["total"] or Decimal("0")
@@ -2724,7 +2733,8 @@ def panel_gasto_registrar(request):
         except ValueError:
             pass
             
-    Gasto.objects.create(
+    Gasto.objects.del_negocio(request.negocio).create(
+        negocio=request.negocio,
         fecha=fecha,
         categoria=categoria,
         descripcion=descripcion,
@@ -2741,7 +2751,7 @@ def panel_gasto_registrar(request):
 
 @require_POST
 def panel_gasto_editar(request, id_gasto):
-    gasto = get_object_or_404(Gasto, id_gasto=id_gasto)
+    gasto = get_object_or_404(Gasto.objects.del_negocio(request.negocio), id_gasto=id_gasto)
     
     fecha_str = request.POST.get("fecha")
     categoria = request.POST.get("categoria")
@@ -2780,7 +2790,7 @@ def panel_gasto_editar(request, id_gasto):
 
 @require_POST
 def panel_gasto_eliminar(request, id_gasto):
-    gasto = get_object_or_404(Gasto, id_gasto=id_gasto)
+    gasto = get_object_or_404(Gasto.objects.del_negocio(request.negocio), id_gasto=id_gasto)
     mes_redirect = gasto.fecha.strftime("%Y-%m")
     gasto.delete()
     messages.success(request, "Gasto eliminado.")
