@@ -1043,6 +1043,7 @@ def registrar_pago(request):
             except: pass
 
         nuevo_pago = Pago.objects.create(
+            negocio=request.negocio,
             fecha=fecha_pago,
             monto=monto,
             nro_pago=f"IA-{timezone.now().strftime('%d%H%M%S')}",

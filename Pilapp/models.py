@@ -256,7 +256,7 @@ class Turno(models.Model):
 
     @property
     def lugares_ocupados(self):
-        return AlumnoPaqueteTurno.objects.filter(
+        return AlumnoPaqueteTurno.objects.del_negocio(self.negocio).filter(
         id_turno_id=self.id_turno,
         id_alumno_paquete__estado='activo'
     ).count()
@@ -372,6 +372,14 @@ class AlumnoPaquete(models.Model):
         - PagoAlumno (pagos asociados)
     """
     id_alumno_paquete = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_alumno', 'id_paquete')
+        super().save(*args, **kwargs)
+
     id_alumno = models.ForeignKey(Alumno, on_delete=models.CASCADE)
     id_paquete = models.ForeignKey(Paquete, on_delete=models.CASCADE)
     estado = models.CharField(max_length=50, choices=[("activo", "Activo"), ("expirado", "Expirado")])
@@ -414,6 +422,14 @@ class AlumnoPaqueteTurno(models.Model):
         id_turno (FK)
     """
     id_alumno_paquete_turno = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_alumno_paquete', 'id_turno')
+        super().save(*args, **kwargs)
+
     id_alumno_paquete = models.ForeignKey(AlumnoPaquete, on_delete=models.CASCADE)
     id_turno = models.ForeignKey(Turno, on_delete=models.CASCADE)
 
@@ -442,7 +458,7 @@ class AlumnoClase(models.Model):
     objects = TenantQuerySet.as_manager()
 
     def save(self, *args, **kwargs):
-        heredar_negocio(self, kwargs.get('update_fields'), 'id_clase')
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_clase', 'id_alumno_paquete')
         super().save(*args, **kwargs)
     
     def __str__(self):
@@ -501,6 +517,10 @@ class Pago(models.Model):
     Es la entidad raíz de todos los movimientos económicos.
     """
     id_pago = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     fecha = models.DateField()
     monto = models.DecimalField(max_digits=10, decimal_places=2)
     nro_pago = models.CharField(max_length=50)
@@ -529,6 +549,14 @@ class PagoAlumno(models.Model):
         observaciones (texto opcional)
     """
     id_pago_alumno = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_pago', 'id_alumno', 'id_alumno_paquete')
+        super().save(*args, **kwargs)
+
     id_pago = models.ForeignKey(Pago, on_delete=models.CASCADE)
     id_alumno = models.ForeignKey(Alumno, on_delete=models.SET_NULL, null=True, blank=True)
     id_alumno_paquete = models.ForeignKey(AlumnoPaquete, on_delete=models.SET_NULL, null=True, blank=True)
@@ -550,6 +578,14 @@ class PagoInstructor(models.Model):
         id_instructor (FK Instructor)
     """
     id_pago_instructor = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_pago', 'id_instructor')
+        super().save(*args, **kwargs)
+
     id_pago = models.ForeignKey(Pago, on_delete=models.CASCADE)
     id_instructor = models.ForeignKey(Instructor, on_delete=models.CASCADE)
 
@@ -570,6 +606,14 @@ class FacturaPago(models.Model):
     Usada para control fiscal y registro contable.
     """
     id_factura = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_pago')
+        super().save(*args, **kwargs)
+
     id_pago = models.ForeignKey(Pago, on_delete=models.CASCADE)
     fecha = models.DateField()
     identificador = models.CharField(max_length=100)
@@ -614,6 +658,10 @@ class ClienteProspecto(models.Model):
         Prospecto → Alumno ocasional → Alumno regular
     """
     id_prospecto = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     telefono = models.CharField(max_length=20)
     nombre = models.CharField(max_length=100, blank=True, null=True)
     apellido = models.CharField(max_length=100, blank=True, null=True)
@@ -645,7 +693,7 @@ class RenovadorPaqueteService:
     def ejecutar(self):
         with transaction.atomic():
             # 1. CAPTURAR TURNOS ACTUALES (Sin borrar nada todavía)
-            paquetes_activos = AlumnoPaquete.objects.filter(
+            paquetes_activos = AlumnoPaquete.objects.del_negocio(self.alumno.negocio).filter(
                 id_alumno=self.alumno, 
                 estado="activo"
             )
@@ -657,7 +705,7 @@ class RenovadorPaqueteService:
                 turnos_a_mantener.extend(ids)
 
             # 2. CREAR EL NUEVO PAQUETE (Nace como pendiente)
-            nuevo_paquete = AlumnoPaquete.objects.create(
+            nuevo_paquete = AlumnoPaquete.objects.del_negocio(self.alumno.negocio).create(
                 id_alumno=self.alumno,
                 id_paquete=self.paquete_base,
                 estado="activo",
@@ -668,7 +716,7 @@ class RenovadorPaqueteService:
             # 3. TRASPASO DE TURNOS AL NUEVO PAQUETE
             # Si el script falla aquí, los turnos del paquete viejo siguen existiendo
             for t_id in set(turnos_a_mantener):
-                AlumnoPaqueteTurno.objects.create(
+                AlumnoPaqueteTurno.objects.del_negocio(self.alumno.negocio).create(
                     id_alumno_paquete=nuevo_paquete,
                     id_turno_id=t_id
                 )
@@ -679,7 +727,8 @@ class RenovadorPaqueteService:
                 p_viejo.expirar_y_liberar()
 
             # 5. REGISTRAR EL PAGO Y VINCULAR
-            nuevo_pago = Pago.objects.create(
+            nuevo_pago = Pago.objects.del_negocio(self.alumno.negocio).create(
+                negocio=self.alumno.negocio,
                 fecha=timezone.now().date(),
                 monto=self.monto,
                 metodo_pago=self.metodo,
@@ -687,7 +736,7 @@ class RenovadorPaqueteService:
                 nro_pago=f"REN-{nuevo_paquete.id_alumno_paquete}"
             )
 
-            PagoAlumno.objects.create(
+            PagoAlumno.objects.del_negocio(self.alumno.negocio).create(
                 id_pago=nuevo_pago,
                 id_alumno_paquete=nuevo_paquete,
                 observaciones=self.observaciones_pago or "Renovación procesada con éxito y traspaso de turnos"
@@ -771,6 +820,10 @@ class ExAlumno(models.Model):
     Guarda el historial de un alumno que fue eliminado del sistema.
     """
     id_ex_alumno = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     nombre = models.CharField(max_length=100)
     apellido = models.CharField(max_length=100)
     telefono = models.CharField(max_length=50, blank=True, null=True)
@@ -792,6 +845,10 @@ class HonorarioInstructor(models.Model):
     ]
     
     id_honorario = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     nombre_profesora = models.CharField(max_length=100, default="Instructora General")
     fecha = models.DateField()
     turno = models.CharField(max_length=10, choices=TURNO_CHOICES)
@@ -809,6 +866,10 @@ class Producto(models.Model):
     Representa un producto para la venta o inventario en el estudio (medias, mats, toallas, etc.).
     """
     id_producto = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     nombre = models.CharField(max_length=150)
     descripcion = models.TextField(blank=True, null=True)
     precio_venta = models.DecimalField(max_digits=12, decimal_places=0, default=0)
@@ -836,6 +897,14 @@ class MovimientoProducto(models.Model):
     ]
 
     id_movimiento = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'producto', 'id_alumno')
+        super().save(*args, **kwargs)
+
     producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name='movimientos')
     tipo = models.CharField(max_length=20, choices=TIPO_CHOICES)
     cantidad = models.IntegerField(default=1)
@@ -874,6 +943,10 @@ class Gasto(models.Model):
     ]
 
     id_gasto = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
+
     fecha = models.DateField(default=timezone.now)
     categoria = models.CharField(max_length=50, choices=CATEGORIA_CHOICES, default='servicios')
     descripcion = models.CharField(max_length=255)
