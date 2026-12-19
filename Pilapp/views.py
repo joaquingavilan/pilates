@@ -35,7 +35,7 @@ DAY_NAME_ES = {
 }
 
 
-def reprogramar_clase_datos(data):
+def reprogramar_clase_datos(data, negocio):
     """
     Lógica interna para reprogramar o cancelar una clase.
     Recibe data (dict) y retorna (dict) con los resultados.
@@ -47,7 +47,7 @@ def reprogramar_clase_datos(data):
         if not nombre or not telefono:
             return {"errores": ["Debes enviar 'id_alumno' o ('nombre' y 'telefono')"]}
         try:
-            alumno_obj = Alumno.objects.get(id_persona__nombre=nombre, id_persona__telefono=telefono)
+            alumno_obj = Alumno.objects.del_negocio(negocio).get(id_persona__nombre=nombre, id_persona__telefono=telefono)
             id_alumno = alumno_obj.id_alumno
         except Alumno.DoesNotExist:
             return {"errores": ["Alumno no encontrado con esos datos."]}
@@ -61,22 +61,22 @@ def reprogramar_clase_datos(data):
         return {"errores": ["Falta 'id_clase_origen'."]}
 
     try:
-        alumno = Alumno.objects.get(id_alumno=id_alumno)
+        alumno = Alumno.objects.del_negocio(negocio).get(id_alumno=id_alumno)
     except Alumno.DoesNotExist:
         return {"errores": ["Alumno no encontrado."]}
 
     try:
-        clase_origen = Clase.objects.get(id_clase=id_clase_origen)
+        clase_origen = Clase.objects.del_negocio(negocio).get(id_clase=id_clase_origen)
     except Clase.DoesNotExist:
         return {"errores": ["Clase de origen no encontrada."]}
 
     # Determinar si es regular u ocasional
-    paquetes = AlumnoPaquete.objects.filter(id_alumno=alumno)
-    alumno_clase = AlumnoClase.objects.filter(id_alumno_paquete__in=paquetes, id_clase=clase_origen).first()
+    paquetes = AlumnoPaquete.objects.del_negocio(negocio).filter(id_alumno=alumno)
+    alumno_clase = AlumnoClase.objects.del_negocio(negocio).filter(id_alumno_paquete__in=paquetes, id_clase=clase_origen).first()
     tipo_alumno = "regular" if alumno_clase else None
 
     if not alumno_clase:
-        alumno_clase_ocasional = AlumnoClaseOcasional.objects.filter(id_alumno=alumno, id_clase=clase_origen).first()
+        alumno_clase_ocasional = AlumnoClaseOcasional.objects.del_negocio(negocio).filter(id_alumno=alumno, id_clase=clase_origen).first()
         if alumno_clase_ocasional:
             tipo_alumno = "ocasional"
 
@@ -91,12 +91,12 @@ def reprogramar_clase_datos(data):
         # Validar fecha destino
         try:
             fecha_destino = datetime.strptime(fecha_destino_str, "%Y-%m-%d").date()
-            turno_destino = Turno.objects.get(dia=dia_destino, horario=hora_destino)
+            turno_destino = Turno.objects.del_negocio(negocio).get(dia=dia_destino, horario=hora_destino)
             # Fix: create destination class if it doesn't exist yet
-            clase_destino, _ = Clase.objects.get_or_create(
+            clase_destino, _ = Clase.objects.del_negocio(negocio).get_or_create(
                 id_turno=turno_destino, 
                 fecha=fecha_destino,
-                defaults={"id_instructor": Instructor.objects.first()}
+                defaults={"id_instructor": Instructor.objects.del_negocio(negocio).first()}
             )
         except (ValueError, TypeError):
             return {"errores": ["Formato de fecha inválido (YYYY-MM-DD)."]}
@@ -108,8 +108,8 @@ def reprogramar_clase_datos(data):
             return {"errores": ["La clase destino ya está llena."]}
 
         # Verificar duplicados en destino
-        ya_en_clase = AlumnoClase.objects.filter(id_alumno_paquete__id_alumno=alumno, id_clase=clase_destino).exists() if tipo_alumno == "regular" else \
-                      AlumnoClaseOcasional.objects.filter(id_alumno=alumno, id_clase=clase_destino).exists()
+        ya_en_clase = AlumnoClase.objects.del_negocio(negocio).filter(id_alumno_paquete__id_alumno=alumno, id_clase=clase_destino).exists() if tipo_alumno == "regular" else \
+                      AlumnoClaseOcasional.objects.del_negocio(negocio).filter(id_alumno=alumno, id_clase=clase_destino).exists()
         
         if ya_en_clase:
             return {"errores": ["El alumno ya está registrado en la clase destino."]}
@@ -118,11 +118,11 @@ def reprogramar_clase_datos(data):
         if tipo_alumno == "regular":
             alumno_clase.estado = "reprogramó"
             alumno_clase.save()
-            AlumnoClase.objects.create(id_alumno_paquete=alumno_clase.id_alumno_paquete, id_clase=clase_destino, estado="recuperó")
+            AlumnoClase.objects.del_negocio(negocio).create(id_alumno_paquete=alumno_clase.id_alumno_paquete, id_clase=clase_destino, estado="recuperó")
         else:
             alumno_clase_ocasional.estado = "canceló"
             alumno_clase_ocasional.save()
-            AlumnoClaseOcasional.objects.create(id_alumno=alumno, id_clase=clase_destino, estado="reservado")
+            AlumnoClaseOcasional.objects.del_negocio(negocio).create(id_alumno=alumno, id_clase=clase_destino, estado="reservado")
         
         # Incrementar cupo destino
         msg = "Clase reprogramada correctamente."
@@ -165,7 +165,7 @@ def reprogramar_clase(request):
 
     try:
         data = json.loads(request.body)
-        resultado = reprogramar_clase_datos(data)
+        resultado = reprogramar_clase_datos(data, request.negocio)
         
         if "errores" in resultado:
             status_code = 404 if any("no encontrad" in e for e in resultado["errores"]) else 400
@@ -180,7 +180,7 @@ def reprogramar_clase(request):
 
 @csrf_exempt
 @transaction.atomic
-def cambiar_turnos_paquete_datos(data):
+def cambiar_turnos_paquete_datos(data, negocio):
     """
     Procesa la solicitud de cambio de turnos y devuelve un diccionario con el resultado.
     data debe contener:
@@ -196,16 +196,16 @@ def cambiar_turnos_paquete_datos(data):
         return {"errores": ["Falta 'id_alumno' o 'turnos_nuevos'"]}
 
     # Obtener alumno
-    alumno = Alumno.objects.get(id_alumno=id_alumno)
+    alumno = Alumno.objects.del_negocio(negocio).get(id_alumno=id_alumno)
     
     if id_paquete:
-        alumno_paquete = AlumnoPaquete.objects.filter(
+        alumno_paquete = AlumnoPaquete.objects.del_negocio(negocio).filter(
             id_alumno=alumno,
             id_paquete=id_paquete,
             estado='activo'
         ).first()
     else:
-        alumno_paquete = AlumnoPaquete.objects.filter(
+        alumno_paquete = AlumnoPaquete.objects.del_negocio(negocio).filter(
             id_alumno=alumno,
             estado='activo'
         ).order_by('-id_alumno_paquete').first()
@@ -213,7 +213,7 @@ def cambiar_turnos_paquete_datos(data):
     if not alumno_paquete:
         return {"errores": ["No se encontró un paquete activo para el alumno"]}
 
-    turnos_anteriores_objs = AlumnoPaqueteTurno.objects.filter(id_alumno_paquete=alumno_paquete)
+    turnos_anteriores_objs = AlumnoPaqueteTurno.objects.del_negocio(negocio).filter(id_alumno_paquete=alumno_paquete)
     turnos_anteriores = [f"{t.id_turno.dia} {t.id_turno.horario.strftime('%H:%M')}" for t in turnos_anteriores_objs]
 
     errores = []
@@ -221,7 +221,7 @@ def cambiar_turnos_paquete_datos(data):
     for turno_str in turnos_nuevos_str:
         try:
             if str(turno_str).isdigit():
-                turno_obj = Turno.objects.get(id_turno=int(turno_str))
+                turno_obj = Turno.objects.del_negocio(negocio).get(id_turno=int(turno_str))
             else:
                 parts = turno_str.split(' ')
                 dia = parts[0]
@@ -229,7 +229,7 @@ def cambiar_turnos_paquete_datos(data):
                 disciplina = parts[2] if len(parts) > 2 else 'Reformer'
                 disciplina = 'MAT' if disciplina.upper() == 'MAT' else disciplina.capitalize()
                 hora_obj = datetime.strptime(hora, "%H:%M").time()
-                turno_obj = Turno.objects.get(dia=dia, horario=hora_obj, disciplina=disciplina)
+                turno_obj = Turno.objects.del_negocio(negocio).get(dia=dia, horario=hora_obj, disciplina=disciplina)
             turnos_nuevos_objs.append(turno_obj)
         except ValueError:
             errores.append(f"Formato de turno inválido: {turno_str}")
@@ -239,13 +239,13 @@ def cambiar_turnos_paquete_datos(data):
     if errores:
         return {"errores": errores}
     fecha_actual = timezone.localdate()
-    clases_futuras = AlumnoClase.objects.filter(
+    clases_futuras = AlumnoClase.objects.del_negocio(negocio).filter(
         id_alumno_paquete=alumno_paquete,
         id_clase__fecha__gte=fecha_actual
     )
 
     clases_futuras.delete()
-    AlumnoPaqueteTurno.objects.filter(id_alumno_paquete=alumno_paquete).delete()
+    AlumnoPaqueteTurno.objects.del_negocio(negocio).filter(id_alumno_paquete=alumno_paquete).delete()
 
     clases_reservadas = []
     cantidad_clases = alumno_paquete.id_paquete.cantidad_clases
@@ -256,25 +256,25 @@ def cambiar_turnos_paquete_datos(data):
     for idx, t in enumerate(turnos_nuevos_objs):
         clases_por_turno = base_clases + (1 if idx < extra else 0)
         fecha_inicio = obtener_fecha_proximo_dia(t.dia)
-        fechas = obtener_fechas_turno_normal(t.id_turno, str(fecha_inicio), clases_por_turno)["fechas"]
+        fechas = obtener_fechas_turno_normal(negocio, t.id_turno, str(fecha_inicio), clases_por_turno)["fechas"]
 
         for fecha_str in fechas:
             fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-            clase_obj, _ = Clase.objects.get_or_create(
+            clase_obj, _ = Clase.objects.del_negocio(negocio).get_or_create(
                 id_turno=t,
                 fecha=fecha_obj,
-                defaults={"id_instructor": Instructor.objects.get(id_instructor=1)}
+                defaults={"id_instructor": Instructor.objects.del_negocio(negocio).get(id_instructor=1)}
             )
 
-            if not AlumnoClase.objects.filter(id_alumno_paquete=alumno_paquete, id_clase=clase_obj).exists():
-                AlumnoClase.objects.create(
+            if not AlumnoClase.objects.del_negocio(negocio).filter(id_alumno_paquete=alumno_paquete, id_clase=clase_obj).exists():
+                AlumnoClase.objects.del_negocio(negocio).create(
                     id_alumno_paquete=alumno_paquete,
                     id_clase=clase_obj,
                     estado="reservado"
                 )
                 clases_reservadas.append(f"{fecha_obj} {t.dia} {t.horario}")
 
-        AlumnoPaqueteTurno.objects.get_or_create(id_alumno_paquete=alumno_paquete, id_turno=t)
+        AlumnoPaqueteTurno.objects.del_negocio(negocio).get_or_create(id_alumno_paquete=alumno_paquete, id_turno=t)
 
     return {
         "status": "success",
@@ -311,7 +311,7 @@ def cambiar_turnos_paquete(request):
 
     try:
         data = json.loads(request.body)
-        resultado = cambiar_turnos_paquete_datos(data)
+        resultado = cambiar_turnos_paquete_datos(data, request.negocio)
         
         if "errores" in resultado:
             return JsonResponse({"errores": resultado["errores"]}, status=400)
@@ -340,10 +340,10 @@ def renovar_paquete_datos(data, negocio):
         if not (nombre_in and telefono_in):
             return {"errores": ["Debes enviar 'id_alumno' y 'tipo_paquete'."]}
     
-        personas = Persona.objects.filter(telefono = telefono_in)
+        personas = Persona.objects.del_negocio(negocio).filter(telefono = telefono_in)
         alumnos_dict = {
-            normalizar(f"{p.nombre} {p.apellido}"): Alumno.objects.get(id_persona=p).id_alumno
-            for p in personas if Alumno.objects.filter(id_persona=p).exists()
+            normalizar(f"{p.nombre} {p.apellido}"): Alumno.objects.del_negocio(negocio).get(id_persona=p).id_alumno
+            for p in personas if Alumno.objects.del_negocio(negocio).filter(id_persona=p).exists()
         }
 
         match = resolver_nombre({"nombre":nombre_in, "apellido":apellido_in}, alumnos_dict)
@@ -361,7 +361,7 @@ def renovar_paquete_datos(data, negocio):
             return {"errores": ["Formato de 'tipo_paquete' inválido."]}
 
     try:
-        alumno = Alumno.objects.get(id_alumno=id_alumno)
+        alumno = Alumno.objects.del_negocio(negocio).get(id_alumno=id_alumno)
     except Alumno.DoesNotExist:
         return {"errores": ["Alumno no encontrado."]}
 
@@ -375,7 +375,7 @@ def renovar_paquete_datos(data, negocio):
     turnos_obj_nuevos = []
 
     # 1. Obtener turnos actuales
-    paquete_actual = AlumnoPaquete.objects.filter(
+    paquete_actual = AlumnoPaquete.objects.del_negocio(negocio).filter(
         id_alumno=alumno,
         estado='activo'
     ).first()
@@ -384,7 +384,7 @@ def renovar_paquete_datos(data, negocio):
     if paquete_actual:
         turnos_actuales = [
             t.id_turno for t in
-            AlumnoPaqueteTurno.objects.filter(id_alumno_paquete=paquete_actual)
+            AlumnoPaqueteTurno.objects.del_negocio(negocio).filter(id_alumno_paquete=paquete_actual)
         ]
 
     # 2. Procesar nuevos turnos
@@ -395,9 +395,10 @@ def renovar_paquete_datos(data, negocio):
             hora = parts[1]
             disciplina = parts[2] if len(parts) > 2 else 'Reformer'
             disciplina = 'MAT' if disciplina.upper() == 'MAT' else disciplina.capitalize()
-            turno_obj = Turno.objects.get(dia=dia, horario=hora, disciplina=disciplina)
+            turno_obj = Turno.objects.del_negocio(negocio).get(dia=dia, horario=hora, disciplina=disciplina)
 
             disponibles = buscar_turnos_disponibles(
+                negocio,
                 dia,
                 operador_hora="exact",
                 hora_referencia=hora,
@@ -444,6 +445,7 @@ def renovar_paquete_datos(data, negocio):
         )
 
         fechas = obtener_fechas_turno_normal(
+            negocio,
             turno.id_turno,
             str(fecha_inicio),
             clases_para_turno
@@ -452,16 +454,16 @@ def renovar_paquete_datos(data, negocio):
         for fecha_str in fechas:
             fecha_obj = datetime.strptime(fecha_str, "%Y-%m-%d").date()
 
-            clase, _ = Clase.objects.get_or_create(
+            clase, _ = Clase.objects.del_negocio(negocio).get_or_create(
                 id_turno=turno,
                 fecha=fecha_obj,
                 defaults={
-                    "id_instructor": Instructor.objects.first()
+                    "id_instructor": Instructor.objects.del_negocio(negocio).first()
                 }
             )
 
             # Validar duplicados
-            existe = AlumnoClase.objects.filter(
+            existe = AlumnoClase.objects.del_negocio(negocio).filter(
                 id_clase=clase,
                 id_alumno_paquete__id_alumno=alumno
             ).exists()
@@ -471,8 +473,8 @@ def renovar_paquete_datos(data, negocio):
 
             # Validar cupo
             total = (
-                AlumnoClase.objects.filter(id_clase=clase).count() +
-                AlumnoClaseOcasional.objects.filter(id_clase=clase).count()
+                AlumnoClase.objects.del_negocio(negocio).filter(id_clase=clase).count() +
+                AlumnoClaseOcasional.objects.del_negocio(negocio).filter(id_clase=clase).count()
             )
 
             if total >= turno.cupo:
@@ -485,13 +487,13 @@ def renovar_paquete_datos(data, negocio):
         return {"errores": errores}
 
     # 6. Expirar paquete anterior
-    AlumnoPaquete.objects.filter(
+    AlumnoPaquete.objects.del_negocio(negocio).filter(
         id_alumno=alumno,
         estado='activo'
     ).update(estado='expirado')
 
     # 7. Crear nuevo paquete
-    nuevo_paquete = AlumnoPaquete.objects.create(
+    nuevo_paquete = AlumnoPaquete.objects.del_negocio(negocio).create(
         id_alumno=alumno,
         id_paquete=paquete,
         estado='activo',
@@ -500,7 +502,7 @@ def renovar_paquete_datos(data, negocio):
 
     # 8. Guardar turnos
     for turno in turnos_finales:
-        AlumnoPaqueteTurno.objects.get_or_create(
+        AlumnoPaqueteTurno.objects.del_negocio(negocio).get_or_create(
             id_alumno_paquete=nuevo_paquete,
             id_turno=turno
         )
@@ -509,7 +511,7 @@ def renovar_paquete_datos(data, negocio):
     clases_reservadas = []
 
     for clase, turno in clases_a_reservar:
-        AlumnoClase.objects.create(
+        AlumnoClase.objects.del_negocio(negocio).create(
             id_alumno_paquete=nuevo_paquete,
             id_clase=clase,
             estado="reservado"
@@ -517,8 +519,8 @@ def renovar_paquete_datos(data, negocio):
 
         # Actualizar contador correctamente
         total = (
-            AlumnoClase.objects.filter(id_clase=clase).count() +
-            AlumnoClaseOcasional.objects.filter(id_clase=clase).count()
+            AlumnoClase.objects.del_negocio(negocio).filter(id_clase=clase).count() +
+            AlumnoClaseOcasional.objects.del_negocio(negocio).filter(id_clase=clase).count()
         )
 
         clases_reservadas.append({
@@ -630,12 +632,12 @@ def relacionar_alumnos(request):
             )
 
         try:
-            alumno_1 = Alumno.objects.get(id_alumno=id_alumno_1)
+            alumno_1 = Alumno.objects.del_negocio(request.negocio).get(id_alumno=id_alumno_1)
         except Alumno.DoesNotExist:
             return JsonResponse({"errores": [f"No existe el alumno con id {id_alumno_1}."]}, status=404)
 
         try:
-            alumno_2 = Alumno.objects.get(id_alumno=id_alumno_2)
+            alumno_2 = Alumno.objects.del_negocio(request.negocio).get(id_alumno=id_alumno_2)
         except Alumno.DoesNotExist:
             return JsonResponse({"errores": [f"No existe el alumno con id {id_alumno_2}."]}, status=404)
 
@@ -650,7 +652,7 @@ def relacionar_alumnos(request):
         if alumno_1.id_alumno > alumno_2.id_alumno:
             alumno_1, alumno_2 = alumno_2, alumno_1
 
-        relacion = RelacionAlumno.objects.filter(
+        relacion = RelacionAlumno.objects.del_negocio(request.negocio).filter(
             id_alumno_1=alumno_1,
             id_alumno_2=alumno_2
         ).first()
@@ -664,7 +666,7 @@ def relacionar_alumnos(request):
             relacion.save()
             message = "La relación ya existía y fue actualizada/reactivada correctamente."
         else:
-            relacion = RelacionAlumno.objects.create(
+            relacion = RelacionAlumno.objects.del_negocio(request.negocio).create(
                 id_alumno_1=alumno_1,
                 id_alumno_2=alumno_2,
                 tipo_relacion=tipo_relacion,
@@ -736,11 +738,11 @@ def obtener_relacionados(request):
             return JsonResponse({"errores": ["Falta el campo 'id_alumno'."]}, status=400)
 
         try:
-            alumno = Alumno.objects.get(id_alumno=id_alumno)
+            alumno = Alumno.objects.del_negocio(request.negocio).get(id_alumno=id_alumno)
         except Alumno.DoesNotExist:
             return JsonResponse({"errores": [f"No existe el alumno con id {id_alumno}."]}, status=404)
 
-        relaciones_qs = RelacionAlumno.objects.filter(
+        relaciones_qs = RelacionAlumno.objects.del_negocio(request.negocio).filter(
             models.Q(id_alumno_1=alumno) | models.Q(id_alumno_2=alumno)
         ).select_related(
             "id_alumno_1__id_persona",
@@ -859,14 +861,14 @@ def obtener_clases_agendadas(request):
             return JsonResponse({"errores": errores}, status=400)
 
         try:
-            alumno = Alumno.objects.get(id_alumno=id_alumno)
+            alumno = Alumno.objects.del_negocio(request.negocio).get(id_alumno=id_alumno)
         except Alumno.DoesNotExist:
             return JsonResponse({"errores": ["Alumno no encontrado"]}, status=404)
 
         clases_resultado = []
 
         if alumno.estado == "regular":
-            clases_regulares = AlumnoClase.objects.filter(
+            clases_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(
                 id_alumno_paquete__id_alumno=alumno
             ).select_related("id_clase", "id_clase__id_turno")
 
@@ -882,7 +884,7 @@ def obtener_clases_agendadas(request):
                 })
 
         elif alumno.estado == "ocasional":
-            clases_ocasionales = AlumnoClaseOcasional.objects.filter(
+            clases_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(
                 id_alumno=alumno,
                 id_clase__fecha__gte=fecha_minima
             ).select_related("id_clase", "id_clase__id_turno")
@@ -1012,25 +1014,25 @@ def registrar_pago(request):
         # 2. Búsqueda de Alumno
         alumno = None
         if id_alumno:
-            alumno = Alumno.objects.filter(id_alumno=id_alumno).first()
+            alumno = Alumno.objects.del_negocio(request.negocio).filter(id_alumno=id_alumno).first()
         
         if not alumno and telefono:
-            personas = Persona.objects.filter(telefono=telefono)
+            personas = Persona.objects.del_negocio(request.negocio).filter(telefono=telefono)
             if personas.count() == 1:
-                alumno = Alumno.objects.filter(id_persona=personas.first()).first()
+                alumno = Alumno.objects.del_negocio(request.negocio).filter(id_persona=personas.first()).first()
             elif personas.count() > 1:
                 candidatos =  {
-                    normalizar(f"{p.nombre} {p.apellido}"): Alumno.objects.filter(id_persona=p).first()
-                    for p in personas if Alumno.objects.filter(id_persona=p).exists()
+                    normalizar(f"{p.nombre} {p.apellido}"): Alumno.objects.del_negocio(request.negocio).filter(id_persona=p).first()
+                    for p in personas if Alumno.objects.del_negocio(request.negocio).filter(id_persona=p).exists()
                 }
                 match = resolver_nombre({"nombre":nombre, "apellido":apellido}, candidatos)
                 if match:
                     alumno = candidatos[match]
 
  #       if not alumno and nombre and apellido:
-  #          persona = Persona.objects.filter(nombre__icontains=nombre, apellido__icontains=apellido).first()
+  #          persona = Persona.objects.del_negocio(request.negocio).filter(nombre__icontains=nombre, apellido__icontains=apellido).first()
   #          if persona:
-  #              alumno = Alumno.objects.filter(id_persona=persona).first()
+  #              alumno = Alumno.objects.del_negocio(request.negocio).filter(id_persona=persona).first()
 
         if not alumno:
             return JsonResponse({"errores": ["Alumno no encontrado."]}, status=404)
@@ -1042,7 +1044,7 @@ def registrar_pago(request):
                 fecha_pago = datetime.strptime(fecha_pago_str, "%Y-%m-%d").date()
             except: pass
 
-        nuevo_pago = Pago.objects.create(
+        nuevo_pago = Pago.objects.del_negocio(request.negocio).create(
             negocio=request.negocio,
             fecha=fecha_pago,
             monto=monto,
@@ -1053,7 +1055,7 @@ def registrar_pago(request):
         )
 
         # 4. VINCULACIÓn
-        alumno_paquete  = AlumnoPaquete.objects.filter(id_alumno=alumno, estado__in=["activo", "pendiente"]).order_by('-id_alumno_paquete').first()
+        alumno_paquete  = AlumnoPaquete.objects.del_negocio(request.negocio).filter(id_alumno=alumno, estado__in=["activo", "pendiente"]).order_by('-id_alumno_paquete').first()
 
         if alumno_paquete:
             alumno_paquete.estado = "activo"
@@ -1067,7 +1069,7 @@ def registrar_pago(request):
             
             paquete = Paquete.objects.del_negocio(request.negocio).get(cantidad_clases=int(cant_clases))
 
-            alumno_paquete = AlumnoPaquete.objects.create(
+            alumno_paquete = AlumnoPaquete.objects.del_negocio(request.negocio).create(
                 id_alumno=alumno,
                 id_paquete=paquete,
                 estado='activo',
@@ -1080,7 +1082,7 @@ def registrar_pago(request):
         ruc_al = alumno.id_persona.ruc if alumno and alumno.id_persona else None
         rs_al = alumno.id_persona.razon_social if alumno and alumno.id_persona else None
 
-        PagoAlumno.objects.create(
+        PagoAlumno.objects.del_negocio(request.negocio).create(
             id_pago=nuevo_pago,
             id_alumno=alumno,
             id_alumno_paquete=alumno_paquete,
@@ -1185,14 +1187,14 @@ def registrar_asistencias(request):
 
         # Turno
         try:
-            turno = Turno.objects.get(dia=dia, horario=horario, disciplina=disciplina)
+            turno = Turno.objects.del_negocio(request.negocio).get(dia=dia, horario=horario, disciplina=disciplina)
         except Turno.DoesNotExist:
             errores.append("Turno no encontrado.")
             return JsonResponse({"errores": errores}, status=404)
 
         # Clase
         try:
-            clase = Clase.objects.get(id_turno=turno, fecha=fecha)
+            clase = Clase.objects.del_negocio(request.negocio).get(id_turno=turno, fecha=fecha)
         except Clase.DoesNotExist:
             errores.append("Clase no encontrada para ese turno y fecha.")
             return JsonResponse({"errores": errores}, status=404)
@@ -1200,13 +1202,13 @@ def registrar_asistencias(request):
         # Construir diccionario: nombre_normalizado → (id_alumno, instancia, tipo)
         alumnos_dict = {}
 
-        alumnos_regulares = AlumnoClase.objects.filter(id_clase=clase)
+        alumnos_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(id_clase=clase)
         for ac in alumnos_regulares:
             persona = ac.id_alumno_paquete.id_alumno.id_persona
             nombre = normalizar(f"{persona.nombre} {persona.apellido}")
             alumnos_dict[nombre] = (persona.id_persona, ac, "regular")
 
-        alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(id_clase=clase)
+        alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_clase=clase)
         for ao in alumnos_ocasionales:
             persona = ao.id_alumno.id_persona
             nombre = normalizar(f"{persona.nombre} {persona.apellido}")
@@ -1325,7 +1327,7 @@ def obtener_id_alumno(request):
             if not telefono:
                 return JsonResponse({"error": "El campo 'telefono' es obligatorio."}, status=400)
 
-            personas = Persona.objects.filter(telefono=telefono.strip())
+            personas = Persona.objects.del_negocio(request.negocio).filter(telefono=telefono.strip())
             personas_filtradas = []
 
             if personas.count() == 0:
@@ -1352,7 +1354,7 @@ def obtener_id_alumno(request):
 
             # Buscar Alumno asociado
             try:
-                alumno = Alumno.objects.get(id_persona=persona)
+                alumno = Alumno.objects.del_negocio(request.negocio).get(id_persona=persona)
             except Alumno.DoesNotExist:
                 return JsonResponse({"error": "La persona existe pero no está registrada como alumno."}, status=404)
 
@@ -1515,14 +1517,14 @@ def registrar_alumno_ocasional_datos(data, negocio):
         # 📌 Obtener turno
         try:
             disciplina = data.get("disciplina", "Reformer")
-            turno = Turno.objects.get(dia=dia_turno, horario=data["hora_turno"], disciplina=disciplina)
+            turno = Turno.objects.del_negocio(negocio).get(dia=dia_turno, horario=data["hora_turno"], disciplina=disciplina)
         except Turno.DoesNotExist:
             errores.append(f"El turno {dia_turno} {data['hora_turno']} ({disciplina}) no existe.")
 
     if not errores:
         # 📌 Validar clase específica en esa fecha
         try:
-            clase = Clase.objects.get(id_turno=turno, fecha=fecha_clase)
+            clase = Clase.objects.del_negocio(negocio).get(id_turno=turno, fecha=fecha_clase)
             if clase.obtener_total_inscriptos >= clase.cupo:
                 errores.append(f"La clase del {fecha_clase} a las {data['hora_turno']} ya está llena.")
         except Clase.DoesNotExist:
@@ -1534,7 +1536,7 @@ def registrar_alumno_ocasional_datos(data, negocio):
         raise ValueError("Errores encontrados: " + "; ".join(errores))
 
     # 📌 Crear Persona
-    persona = Persona.objects.create(
+    persona = Persona.objects.del_negocio(negocio).create(
         negocio=negocio,
         nombre=data["nombre"],
         apellido=data["apellido"],
@@ -1543,14 +1545,14 @@ def registrar_alumno_ocasional_datos(data, negocio):
     )
 
     # 📌 Crear Alumno
-    alumno = Alumno.objects.create(
+    alumno = Alumno.objects.del_negocio(negocio).create(
         id_persona=persona,
         canal_captacion=data.get("canal_captacion", ""),
         estado="ocasional"
     )
 
     # 📌 Crear AlumnoClaseOcasional
-    AlumnoClaseOcasional.objects.create(
+    AlumnoClaseOcasional.objects.del_negocio(negocio).create(
         id_alumno=alumno,
         id_clase=clase,
         estado="reservado"
@@ -1643,7 +1645,7 @@ def registrar_alumno_datos(data, negocio):
         try:
             if str(turno_str).isdigit():
                 # Viene desde el panel web (id_turno)
-                turno = Turno.objects.get(id_turno=int(turno_str))
+                turno = Turno.objects.del_negocio(negocio).get(id_turno=int(turno_str))
             else:
                 # Viene desde el bot (string como "Jueves 19:30" o "Jueves 19:30 Mat")
                 parts = turno_str.split()
@@ -1654,7 +1656,7 @@ def registrar_alumno_datos(data, negocio):
                     disciplina = 'MAT'
                 else:
                     disciplina = disciplina.capitalize()
-                turno = Turno.objects.get(dia=dia, horario=horario, disciplina=disciplina)
+                turno = Turno.objects.del_negocio(negocio).get(dia=dia, horario=horario, disciplina=disciplina)
                 
             logging.debug(f"[registrar_alumno_datos] Turno encontrado: {turno}, estado={turno.estado}")
             if turno.estado == "Ocupado":
@@ -1700,14 +1702,14 @@ def registrar_alumno_datos(data, negocio):
                 logging.info(f"[registrar_alumno_datos] Fecha convertida a string: {fecha_inicio}")
             
             logging.info(f"[registrar_alumno_datos] Obteniendo fechas para turno_id={turno.id_turno}, fecha_inicio={fecha_inicio}, clases={clases_por_turno}")
-            fechas_clases = obtener_fechas_turno_normal(turno.id_turno, fecha_inicio, clases_por_turno)["fechas"]
+            fechas_clases = obtener_fechas_turno_normal(negocio, turno.id_turno, fecha_inicio, clases_por_turno)["fechas"]
             logging.info(f"[registrar_alumno_datos] Fechas obtenidas: {fechas_clases}")
 
             for fecha in fechas_clases:
                 fecha_clase = datetime.strptime(fecha, "%Y-%m-%d").date()
                 logging.debug(f"[registrar_alumno_datos] Validando clase para fecha: {fecha_clase}")
                 try:
-                    clase = Clase.objects.get(
+                    clase = Clase.objects.del_negocio(negocio).get(
                         id_turno=turno,
                         fecha=fecha_clase
                     )
@@ -1721,7 +1723,7 @@ def registrar_alumno_datos(data, negocio):
                 except Clase.DoesNotExist:
                     logging.warning(f"[registrar_alumno_datos] No existe clase para {fecha_clase} en turno {turno.dia} {turno.horario}. Creando clase on-the-fly...")
                     # Crear clase on the fly
-                    clase = Clase.objects.create(
+                    clase = Clase.objects.del_negocio(negocio).create(
                         id_instructor=Instructor.objects.del_negocio(negocio).order_by('id_instructor').first(),  # primera instructora del negocio
                         id_turno=turno,
                         fecha=fecha_clase
@@ -1736,7 +1738,7 @@ def registrar_alumno_datos(data, negocio):
 
     # 📌 Crear objetos (solo si todo está validado)
     logging.info(f"[registrar_alumno_datos] Creando persona: {data['nombre']} {data['apellido']}")
-    persona = Persona.objects.create(
+    persona = Persona.objects.del_negocio(negocio).create(
         negocio=negocio,
         nombre=data["nombre"],
         apellido=data["apellido"],
@@ -1746,7 +1748,7 @@ def registrar_alumno_datos(data, negocio):
     )
     logging.info(f"[registrar_alumno_datos] Persona creada: id={persona.id_persona}")
 
-    alumno = Alumno.objects.create(
+    alumno = Alumno.objects.del_negocio(negocio).create(
         id_persona=persona,
         canal_captacion=data.get("canal_captacion"),
         estado="regular"
@@ -1754,7 +1756,7 @@ def registrar_alumno_datos(data, negocio):
     logging.info(f"[registrar_alumno_datos] Alumno creado: id={alumno.id_alumno}")
 
     logging.info(f"[registrar_alumno_datos] Creando AlumnoPaquete con fecha_inicio={fecha_inicio}")
-    alumno_paquete = AlumnoPaquete.objects.create(
+    alumno_paquete = AlumnoPaquete.objects.del_negocio(negocio).create(
         id_alumno=alumno,
         id_paquete=paquete,
         estado='activo',
@@ -1764,10 +1766,10 @@ def registrar_alumno_datos(data, negocio):
 
     for turno, clase in clases_a_reservar:
         logging.debug(f"[registrar_alumno_datos] Creando AlumnoPaqueteTurno para turno {turno.dia} {turno.horario}")
-        AlumnoPaqueteTurno.objects.get_or_create(id_alumno_paquete=alumno_paquete, id_turno=turno)
+        AlumnoPaqueteTurno.objects.del_negocio(negocio).get_or_create(id_alumno_paquete=alumno_paquete, id_turno=turno)
         
         logging.debug(f"[registrar_alumno_datos] Creando AlumnoClase para clase fecha={clase.fecha}")
-        AlumnoClase.objects.create(id_alumno_paquete=alumno_paquete, id_clase=clase, estado="pendiente")
+        AlumnoClase.objects.del_negocio(negocio).create(id_alumno_paquete=alumno_paquete, id_clase=clase, estado="pendiente")
 
         # The signals will handle updating total_inscriptos
 
@@ -1900,7 +1902,7 @@ def obtener_alumnos_turno(request):
 
             # Buscar turno
             try:
-                turno = Turno.objects.get(dia=dia, horario=horario, disciplina=disciplina)
+                turno = Turno.objects.del_negocio(request.negocio).get(dia=dia, horario=horario, disciplina=disciplina)
             except Turno.DoesNotExist:
                 return JsonResponse({"message": f"No existe turno para {dia} a las {horario}."})
             hoy = timezone.localdate()
@@ -1924,14 +1926,14 @@ def obtener_alumnos_turno(request):
 
             # Buscar clase de hoy para ese turno
             try:
-                clase = Clase.objects.get(id_turno=turno, fecha=fecha_objetivo)
+                clase = Clase.objects.del_negocio(request.negocio).get(id_turno=turno, fecha=fecha_objetivo)
             except Clase.DoesNotExist:
                 return JsonResponse({"message": f"No hay clase hoy para el turno {dia} {horario}."})
 
             alumnos = []
 
             # Alumnos regulares
-            alumnos_regulares = AlumnoClase.objects.filter(id_clase=clase)
+            alumnos_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(id_clase=clase)
             for ac in alumnos_regulares:
                 persona = ac.id_alumno_paquete.id_alumno.id_persona
                 alumnos.append({
@@ -1942,7 +1944,7 @@ def obtener_alumnos_turno(request):
                 })
 
             # Alumnos ocasionales
-            alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(id_clase=clase)
+            alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_clase=clase)
             for ao in alumnos_ocasionales:
                 persona = ao.id_alumno.id_persona
                 alumnos.append({
@@ -2020,7 +2022,7 @@ def obtener_alumnos_clase(request):
 
             # Buscar turno
             try:
-                turno = Turno.objects.get(dia=dia, horario=horario, disciplina=disciplina)
+                turno = Turno.objects.del_negocio(request.negocio).get(dia=dia, horario=horario, disciplina=disciplina)
             except Turno.DoesNotExist:
                 return JsonResponse({"message": f"No existe turno {dia} {horario}."})
 
@@ -2046,14 +2048,14 @@ def obtener_alumnos_clase(request):
 
             # Buscar clase
             try:
-                clase = Clase.objects.get(id_turno=turno, fecha=fecha_objetivo)
+                clase = Clase.objects.del_negocio(request.negocio).get(id_turno=turno, fecha=fecha_objetivo)
             except Clase.DoesNotExist:
                 return JsonResponse({"message": f"No hay clase programada para {dia} {horario} el {fecha_objetivo}."})
 
             alumnos = []
 
             # Alumnos regulares
-            alumnos_regulares = AlumnoClase.objects.filter(id_clase=clase)
+            alumnos_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(id_clase=clase)
             for ac in alumnos_regulares:
                 persona = ac.id_alumno_paquete.id_alumno.id_persona
                 alumnos.append({
@@ -2064,7 +2066,7 @@ def obtener_alumnos_clase(request):
                 })
 
             # Alumnos ocasionales
-            alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(id_clase=clase)
+            alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_clase=clase)
             for ao in alumnos_ocasionales:
                 persona = ao.id_alumno.id_persona
                 alumnos.append({
@@ -2153,7 +2155,7 @@ def obtener_alumnos_dia(request):
                 fecha_objetivo = hoy
 
             # Buscar clases en la fecha correcta
-            clases = Clase.objects.filter(
+            clases = Clase.objects.del_negocio(request.negocio).filter(
                 fecha=fecha_objetivo,
                 id_turno__dia=dia
             )
@@ -2166,7 +2168,7 @@ def obtener_alumnos_dia(request):
 
             for clase in clases:
                 # Alumnos regulares
-                alumnos_regulares = AlumnoClase.objects.filter(id_clase=clase)
+                alumnos_regulares = AlumnoClase.objects.del_negocio(request.negocio).filter(id_clase=clase)
                 for ac in alumnos_regulares:
                     persona = ac.id_alumno_paquete.id_alumno.id_persona
                     alumnos.append({
@@ -2178,7 +2180,7 @@ def obtener_alumnos_dia(request):
                     })
 
                 # Alumnos ocasionales
-                alumnos_ocasionales = AlumnoClaseOcasional.objects.filter(id_clase=clase)
+                alumnos_ocasionales = AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_clase=clase)
                 for ao in alumnos_ocasionales:
                     persona = ao.id_alumno.id_persona
                     alumnos.append({
@@ -2248,7 +2250,7 @@ def verificar_turno(request):
                 return JsonResponse({"error": "Debes enviar 'dia' y 'horario'"}, status=400)
 
             try:
-                turno = Turno.objects.get(dia=dia, horario=horario, disciplina=disciplina)
+                turno = Turno.objects.del_negocio(request.negocio).get(dia=dia, horario=horario, disciplina=disciplina)
             except Turno.DoesNotExist:
                 return JsonResponse({"message": "No hay un turno registrado para ese día y horario. No tenemos clases en ese horario."})
 
@@ -2329,7 +2331,7 @@ def verificar_turno_a_partir_de(request):
             resultados = []
 
             for dia_actual in dias_a_buscar:
-                turnos_disponibles = buscar_turnos_disponibles(dia_actual, operador_hora="gte", hora_referencia=hora_minima, disciplina=disciplina)
+                turnos_disponibles = buscar_turnos_disponibles(request.negocio, dia_actual, operador_hora="gte", hora_referencia=hora_minima, disciplina=disciplina)
 
                 if turnos_disponibles:
                     resultados.append({
@@ -2394,7 +2396,7 @@ def verificar_turno_antes_de(request):
             if not dia or not hora_maxima:
                 return JsonResponse({"error": "Debes enviar 'dia' y 'hora_maxima'"}, status=400)
 
-            turnos_disponibles = buscar_turnos_disponibles(dia, operador_hora="lt", hora_referencia=hora_maxima, disciplina=disciplina)
+            turnos_disponibles = buscar_turnos_disponibles(request.negocio, dia, operador_hora="lt", hora_referencia=hora_maxima, disciplina=disciplina)
 
             if not turnos_disponibles:
                 return JsonResponse({"message": f"No hay turnos disponibles para {dia} antes de {hora_maxima}."})
@@ -2457,7 +2459,7 @@ def verificar_turno_manana(request):
             if not dia:
                 return JsonResponse({"error": "Debes enviar 'dia'"}, status=400)
 
-            turnos_disponibles = buscar_turnos_disponibles(dia, operador_hora="lt", hora_referencia="12:00", disciplina=disciplina)
+            turnos_disponibles = buscar_turnos_disponibles(request.negocio, dia, operador_hora="lt", hora_referencia="12:00", disciplina=disciplina)
 
             if not turnos_disponibles:
                 return JsonResponse({"message": f"No hay turnos disponibles para la mañana del {dia}."})
@@ -2473,7 +2475,7 @@ def verificar_turno_manana(request):
     return JsonResponse({"error": "Método no permitido"}, status=405)
 
 
-def buscar_turnos_disponibles(dia, operador_hora=None, hora_referencia=None, disciplina="Reformer"):
+def buscar_turnos_disponibles(negocio, dia, operador_hora=None, hora_referencia=None, disciplina="Reformer"):
     """
     Busca los turnos con lugares disponibles según el día y un criterio horario opcional.
 
@@ -2491,7 +2493,7 @@ def buscar_turnos_disponibles(dia, operador_hora=None, hora_referencia=None, dis
 
     Lógica:
     1. Construye el filtro dinámico (por ejemplo: `horario__lt="12:00"`).
-    2. Filtra los turnos (`Turno.objects.filter(...)`) del día indicado.
+    2. Filtra los turnos (`Turno.objects.del_negocio(negocio).filter(...)`) del día indicado.
     3. Calcula los lugares disponibles (cupo de la disciplina - lugares_ocupados).
     4. Retorna solo los turnos con cupos > 0.
 
@@ -2510,7 +2512,7 @@ def buscar_turnos_disponibles(dia, operador_hora=None, hora_referencia=None, dis
     if operador_hora and hora_referencia:
         filtros[f"horario__{operador_hora}"] = hora_referencia
 
-    turnos = Turno.objects.filter(**filtros).order_by('horario')
+    turnos = Turno.objects.del_negocio(negocio).filter(**filtros).order_by('horario')
 
     turnos_disponibles = []
     for turno in turnos:
@@ -2595,7 +2597,7 @@ def verificar_clase_hoy(request):
 
             # Buscar turno por día y horario
             try:
-                turno = Turno.objects.get(dia=dia_hoy, horario=horario, disciplina=disciplina)
+                turno = Turno.objects.del_negocio(request.negocio).get(dia=dia_hoy, horario=horario, disciplina=disciplina)
             except Turno.DoesNotExist:
                 return JsonResponse({"message": "No hay turno registrado para hoy a ese horario."})
             except Turno.MultipleObjectsReturned:
@@ -2603,13 +2605,13 @@ def verificar_clase_hoy(request):
 
             # Buscar la clase de hoy con ese turno
             try:
-                clase = Clase.objects.get(id_turno=turno, fecha=fecha_hoy)
+                clase = Clase.objects.del_negocio(request.negocio).get(id_turno=turno, fecha=fecha_hoy)
             except Clase.DoesNotExist:
                 return JsonResponse({"message": "No hay clase programada hoy a ese horario."})
 
             # Calcular lugares ocupados
-            lugares_ocupados = lugares_ocupados = (AlumnoClase.objects.filter(id_clase=clase).count() +
-                    AlumnoClaseOcasional.objects.filter(id_clase=clase).count())
+            lugares_ocupados = lugares_ocupados = (AlumnoClase.objects.del_negocio(request.negocio).filter(id_clase=clase).count() +
+                    AlumnoClaseOcasional.objects.del_negocio(request.negocio).filter(id_clase=clase).count())
             
             lugares_disponibles = clase.cupo - lugares_ocupados
 
@@ -2680,7 +2682,7 @@ def actualizar_ruc(request):
                 return JsonResponse({"error": " ".join(errores)}, status=400)
 
             # Buscar por teléfono
-            personas = Persona.objects.filter(telefono=telefono.strip())
+            personas = Persona.objects.del_negocio(request.negocio).filter(telefono=telefono.strip())
             personas_filtradas = []
 
             if personas.count() == 0:
@@ -2721,7 +2723,7 @@ def actualizar_ruc(request):
 
 
 
-def obtener_fechas_turno_normal(id_turno, fecha_inicio, n):
+def obtener_fechas_turno_normal(negocio, id_turno, fecha_inicio, n):
     """
     Genera una lista de fechas semanales correspondientes a un turno recurrente.
 
@@ -2754,7 +2756,7 @@ def obtener_fechas_turno_normal(id_turno, fecha_inicio, n):
     """
 
     try:
-        turno = Turno.objects.get(id_turno=id_turno)
+        turno = Turno.objects.del_negocio(negocio).get(id_turno=id_turno)
     except Turno.DoesNotExist:
         return {"error": "Turno no encontrado"}
 
@@ -2780,7 +2782,7 @@ def obtener_fechas_turno_normal(id_turno, fecha_inicio, n):
     
     # Obtener lista de fechas de feriados
     from .models import Feriado
-    feriados = set(Feriado.objects.values_list('fecha', flat=True))
+    feriados = set(Feriado.objects.del_negocio(negocio).values_list('fecha', flat=True))
     
     fechas_agregadas = 0
     while fechas_agregadas < n:
@@ -2822,7 +2824,7 @@ def obtener_ubicacion(request):
     POST o GET /obtener_ubicacion/ o /api/v1/sucursales/ubicacion/
     Devuelve la ubicación configurada del negocio (pública, sin clave).
     """
-    negocio = negocio_de_la_api()
+    negocio = negocio_de_la_api(request)
     if negocio is None:
         return JsonResponse({"error": "API sin negocio configurado"}, status=503)
     return JsonResponse({

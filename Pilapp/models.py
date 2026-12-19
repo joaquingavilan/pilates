@@ -157,6 +157,9 @@ class RelacionAlumno(models.Model):
     ]
 
     id_relacion_alumno = models.AutoField(primary_key=True)
+    negocio = models.ForeignKey('Negocio', on_delete=models.PROTECT)
+
+    objects = TenantQuerySet.as_manager()
     id_alumno_1 = models.ForeignKey(
         Alumno,
         on_delete=models.CASCADE,
@@ -185,6 +188,7 @@ class RelacionAlumno(models.Model):
         ]
 
     def save(self, *args, **kwargs):
+        heredar_negocio(self, kwargs.get('update_fields'), 'id_alumno_1', 'id_alumno_2')
         if self.id_alumno_1_id and self.id_alumno_2_id:
             if self.id_alumno_1_id > self.id_alumno_2_id:
                 self.id_alumno_1, self.id_alumno_2 = self.id_alumno_2, self.id_alumno_1
@@ -1026,6 +1030,72 @@ class MembresiaNegocio(models.Model):
 
     def __str__(self):
         return f'{self.usuario} → {self.negocio}'
+
+
+class CredencialAcceso(models.Model):
+    """Acceso sin usuario y contraseña, siempre atado a un negocio: la API del bot
+    o del CRM (`Authorization: Bearer <token>`) y los links de profesoras.
+
+    Solo se guarda el hash del token: se emite con `manage.py crear_credencial`, se
+    muestra una vez y no se puede recuperar. Revocar = desmarcar "activa".
+    """
+
+    API = "api"
+    PROFES = "profes"
+    REEMPLAZO = "reemplazo"
+    TIPOS = [(API, "API del bot / CRM"), (PROFES, "Link de profesoras"), (REEMPLAZO, "Link de reemplazo")]
+
+    negocio = models.ForeignKey(Negocio, on_delete=models.PROTECT, related_name="credenciales")
+    nombre = models.CharField(max_length=100, help_text='Para identificarla, p. ej. "CRM INNIA - producción".')
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    token_hash = models.CharField("hash del token", max_length=64, unique=True, editable=False)
+    prefijo = models.CharField(max_length=12, editable=False, help_text="Primeros caracteres del token, solo para reconocerlo.")
+    activa = models.BooleanField(default=True)
+    creado_en = models.DateTimeField("creada el", auto_now_add=True)
+    ultimo_uso_en = models.DateTimeField("último uso", null=True, blank=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "credencial de acceso"
+        verbose_name_plural = "credenciales de acceso"
+        ordering = ["negocio", "tipo", "-creado_en"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_tipo_display()}, {self.prefijo}…)"
+
+    @staticmethod
+    def hash_de(token):
+        import hashlib
+
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    @classmethod
+    def emitir(cls, negocio, tipo, nombre):
+        """Crea la credencial y devuelve (credencial, token). El token no se guarda."""
+        import secrets
+
+        token = secrets.token_urlsafe(32)
+        credencial = cls.objects.create(
+            negocio=negocio, tipo=tipo, nombre=nombre, token_hash=cls.hash_de(token), prefijo=token[:8]
+        )
+        return credencial, token
+
+    @classmethod
+    def autenticar(cls, token, tipos):
+        """La credencial activa, de un negocio activo, cuyo token es este; si no, None."""
+        if not token:
+            return None
+        credencial = (
+            cls.objects.filter(token_hash=cls.hash_de(token), tipo__in=tipos, activa=True, negocio__activo=True)
+            .select_related("negocio")
+            .first()
+        )
+        if credencial is not None:
+            from django.utils import timezone as tz
+
+            cls.objects.filter(pk=credencial.pk).update(ultimo_uso_en=tz.now())
+        return credencial
 
 
 class Disciplina(models.Model):

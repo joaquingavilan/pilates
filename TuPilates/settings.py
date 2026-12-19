@@ -84,6 +84,8 @@ DJANGO_API_KEY = os.environ.get("DJANGO_API_KEY", "")
 
 # Mientras esté apagado solo puede existir un negocio (TuPilates).
 MULTIEMPRESA_HABILITADO = os.environ.get("MULTIEMPRESA_HABILITADO", "False") == "True"
+# Negocio que atienden las claves heredadas (DJANGO_API_KEY, PROFES_TOKENS).
+NEGOCIO_LEGADO_SLUG = os.environ.get("NEGOCIO_LEGADO_SLUG", "tupilates")
 
 # Tokens de los links de profesores (/panel/profes/<token>/...), separados por coma.
 # Los valores por defecto son los históricos: reemplazarlos en producción.
