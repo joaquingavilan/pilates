@@ -1,0 +1,46 @@
+{
+  "name": "renovar_paquete",
+  "description": "Renueva el paquete de un alumno existente: expira el actual, crea el nuevo con sus turnos (más los nuevos que se agreguen) y agenda las clases. Crea datos.",
+  "method": "POST",
+  "path": "/api/v1/paquetes/renovar/",
+  "solo_lectura": false,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "renovar_paquete - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id_alumno",
+      "tipo_paquete"
+    ],
+    "properties": {
+      "id_alumno": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "tipo_paquete": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Cantidad de clases del paquete nuevo."
+      },
+      "turnos_nuevos": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 7,
+        "description": "Opcional: turnos a agregar, 'Día HH:MM'."
+      },
+      "fecha_inicio": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK si se renovó; 400 con el motivo si no."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio. Recomendado: 'Idempotency-Key' única por operación (p. ej. el id del mensaje de WhatsApp); si no se envía, un reintento con el mismo contenido dentro de 10 minutos devuelve la misma respuesta sin repetir el alta."
+  }
+}

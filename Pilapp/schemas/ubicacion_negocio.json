@@ -1,0 +1,21 @@
+{
+  "name": "ubicacion_negocio",
+  "description": "Devuelve la dirección del negocio, el link de Google Maps y el mensaje de ubicación listo para enviar. Úsala cuando preguntan dónde queda. Solo lectura.",
+  "method": "GET",
+  "path": "/api/v1/ubicacion/",
+  "solo_lectura": true,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "ubicacion_negocio - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "respuesta": {
+    "descripcion": "200 OK con {'direccion', 'google_maps', 'mensaje'}."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio (manage.py crear_credencial). No requiere 'Idempotency-Key': es de solo lectura."
+  }
+}

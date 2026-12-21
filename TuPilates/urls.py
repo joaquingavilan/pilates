@@ -5,6 +5,7 @@ from django.urls import include
 from django.shortcuts import redirect
 from django.contrib.auth import views as auth_views
 from Pilapp.seguridad import requiere_api_key
+from Pilapp import api_v1
 
 urlpatterns = [
     path('', lambda request: redirect('panel_dashboard')),  # Redirige / a /panel/
@@ -36,4 +37,8 @@ urlpatterns = [
     path('cambiar_turnos_paquete/', requiere_api_key(cambiar_turnos_paquete), name='cambiar_turnos_paquete'),
     path('obtener_ubicacion/', obtener_ubicacion, name='obtener_ubicacion'),
     path('api/v1/sucursales/ubicacion/', obtener_ubicacion, name='api_v1_ubicacion'),
+    path('api/v1/herramientas/', api_v1.herramientas, name='api_v1_herramientas'),
+] + [
+    path(api_v1.contrato(nombre)['path'].lstrip('/'), vista, name=f'api_v1_{nombre}')
+    for nombre, vista in api_v1.VISTAS.items()
 ]

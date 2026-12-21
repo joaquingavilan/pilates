@@ -1,0 +1,40 @@
+{
+  "name": "identificar_cliente",
+  "description": "Busca al alumno por su teléfono (y, si hay varios con el mismo teléfono, por nombre y apellido) y devuelve su id_alumno. Úsala al inicio de la conversación antes de consultar o modificar sus clases. Solo lectura.",
+  "method": "POST",
+  "path": "/api/v1/clientes/identificar/",
+  "solo_lectura": true,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "identificar_cliente - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "telefono"
+    ],
+    "properties": {
+      "telefono": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 30,
+        "description": "Teléfono del cliente tal como llega por WhatsApp."
+      },
+      "nombre": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Opcional: para desambiguar si el teléfono lo comparten varios alumnos."
+      },
+      "apellido": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Opcional: para desambiguar."
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK con el id_alumno; 404 si no hay alumno con ese teléfono en este negocio."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio (manage.py crear_credencial). No requiere 'Idempotency-Key': es de solo lectura."
+  }
+}

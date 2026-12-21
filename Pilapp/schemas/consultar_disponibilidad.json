@@ -1,0 +1,46 @@
+{
+  "name": "consultar_disponibilidad",
+  "description": "Busca turnos con lugar a partir de una hora, en un día o en los próximos días. Úsala para ofrecer horarios al cliente. Solo lectura: no reserva nada.",
+  "method": "GET",
+  "path": "/api/v1/disponibilidad/",
+  "solo_lectura": true,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "consultar_disponibilidad - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "hora_minima"
+    ],
+    "properties": {
+      "dia": {
+        "type": "string",
+        "enum": [
+          "Lunes",
+          "Martes",
+          "Miércoles",
+          "Jueves",
+          "Viernes",
+          "Sábado",
+          "Domingo"
+        ],
+        "description": "Día de la semana. Si se omite, busca en los próximos días."
+      },
+      "hora_minima": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{2}$",
+        "description": "Hora desde la que buscar, formato HH:MM (p. ej. 17:00)."
+      },
+      "disciplina": {
+        "type": "string",
+        "description": "Disciplina del turno (p. ej. Reformer o MAT). Por defecto Reformer."
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK con los turnos disponibles y sus lugares libres."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio (manage.py crear_credencial). No requiere 'Idempotency-Key': es de solo lectura."
+  }
+}
