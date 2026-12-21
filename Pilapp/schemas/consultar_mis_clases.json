@@ -1,0 +1,34 @@
+{
+  "name": "consultar_mis_clases",
+  "description": "Lista las clases agendadas de un alumno (fijas y ocasionales) desde una fecha. Úsala cuando el cliente pregunta sus turnos o antes de reprogramar. Solo lectura.",
+  "method": "POST",
+  "path": "/api/v1/clientes/clases/",
+  "solo_lectura": true,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "consultar_mis_clases - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id_alumno"
+    ],
+    "properties": {
+      "id_alumno": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "El id_alumno que devolvió identificar_cliente."
+      },
+      "fecha_minima": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "Opcional: desde qué fecha (YYYY-MM-DD). Por defecto hoy."
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK con las clases, cada una con su id_clase (se usa como id_clase_origen al reprogramar); 404 si el alumno no existe en este negocio."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio (manage.py crear_credencial). No requiere 'Idempotency-Key': es de solo lectura."
+  }
+}

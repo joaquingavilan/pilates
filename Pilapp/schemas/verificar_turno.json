@@ -1,0 +1,47 @@
+{
+  "name": "verificar_turno",
+  "description": "Verifica si un turno fijo (día y hora) tiene lugar. Úsala antes de registrar a un alumno con ese turno. Solo lectura.",
+  "method": "GET",
+  "path": "/api/v1/disponibilidad/turno/",
+  "solo_lectura": true,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "verificar_turno - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "dia",
+      "horario"
+    ],
+    "properties": {
+      "dia": {
+        "type": "string",
+        "enum": [
+          "Lunes",
+          "Martes",
+          "Miércoles",
+          "Jueves",
+          "Viernes",
+          "Sábado",
+          "Domingo"
+        ],
+        "description": "Día de la semana del turno."
+      },
+      "horario": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{2}$",
+        "description": "Hora del turno, formato HH:MM."
+      },
+      "disciplina": {
+        "type": "string",
+        "description": "Disciplina del turno. Por defecto Reformer."
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK indicando si el turno existe y cuántos lugares tiene."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio (manage.py crear_credencial). No requiere 'Idempotency-Key': es de solo lectura."
+  }
+}

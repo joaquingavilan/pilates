@@ -1,0 +1,54 @@
+{
+  "name": "reprogramar_o_cancelar_clase",
+  "description": "Cancela una clase agendada del alumno o la pasa a otra fecha y hora. Sin destino, cancela y libera el lugar. Con dia_destino, hora_destino y fecha_destino, la reprograma. Úsala después de consultar_mis_clases. Modifica datos.",
+  "method": "POST",
+  "path": "/api/v1/reservas/reprogramar/",
+  "solo_lectura": false,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "reprogramar_o_cancelar_clase - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id_alumno",
+      "id_clase_origen"
+    ],
+    "properties": {
+      "id_alumno": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "id_clase_origen": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "id_clase de la clase a cancelar o mover (de consultar_mis_clases)."
+      },
+      "dia_destino": {
+        "type": "string",
+        "enum": [
+          "Lunes",
+          "Martes",
+          "Miércoles",
+          "Jueves",
+          "Viernes",
+          "Sábado",
+          "Domingo"
+        ]
+      },
+      "hora_destino": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{2}$"
+      },
+      "fecha_destino": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK con lo que se hizo; 400 si el destino está lleno o la clase no es del alumno."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio. Recomendado: 'Idempotency-Key' única por operación (p. ej. el id del mensaje de WhatsApp); si no se envía, un reintento con el mismo contenido dentro de 10 minutos devuelve la misma respuesta sin repetir el alta."
+  }
+}

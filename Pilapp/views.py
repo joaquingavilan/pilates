@@ -2824,7 +2824,7 @@ def obtener_ubicacion(request):
     POST o GET /obtener_ubicacion/ o /api/v1/sucursales/ubicacion/
     Devuelve la ubicación configurada del negocio (pública, sin clave).
     """
-    negocio = negocio_de_la_api(request)
+    negocio = getattr(request, "negocio", None) or negocio_de_la_api(request)
     if negocio is None:
         return JsonResponse({"error": "API sin negocio configurado"}, status=503)
     return JsonResponse({

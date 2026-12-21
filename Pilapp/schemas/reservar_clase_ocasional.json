@@ -1,0 +1,76 @@
+{
+  "name": "reservar_clase_ocasional",
+  "description": "Reserva una clase suelta para una persona nueva (alumno ocasional). Úsala cuando el cliente quiere probar una clase. Crea datos.",
+  "method": "POST",
+  "path": "/api/v1/reservas/ocasional/",
+  "solo_lectura": false,
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "reservar_clase_ocasional - argumentos",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "nombre",
+      "apellido",
+      "telefono",
+      "hora_turno"
+    ],
+    "properties": {
+      "nombre": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "apellido": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "telefono": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 30
+      },
+      "hora_turno": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{2}$",
+        "description": "Hora de la clase, HH:MM."
+      },
+      "fecha": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "Fecha de la clase (YYYY-MM-DD). Si se omite, se usa dia_turno."
+      },
+      "dia_turno": {
+        "type": "string",
+        "enum": [
+          "Lunes",
+          "Martes",
+          "Miércoles",
+          "Jueves",
+          "Viernes",
+          "Sábado",
+          "Domingo"
+        ],
+        "description": "Día de la semana, si no se envía fecha (toma la próxima)."
+      },
+      "disciplina": {
+        "type": "string"
+      },
+      "canal_captacion": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "observaciones": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    }
+  },
+  "respuesta": {
+    "descripcion": "200 OK con la fecha y el turno reservados; 400 si la clase está llena o no existe."
+  },
+  "configuracion_del_crm": {
+    "autenticacion": "Encabezado 'Authorization: Bearer <token>' con una credencial de tipo api del negocio. Recomendado: 'Idempotency-Key' única por operación (p. ej. el id del mensaje de WhatsApp); si no se envía, un reintento con el mismo contenido dentro de 10 minutos devuelve la misma respuesta sin repetir el alta."
+  }
+}

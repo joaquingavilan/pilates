@@ -1098,6 +1098,35 @@ class CredencialAcceso(models.Model):
         return credencial
 
 
+class SolicitudIdempotente(models.Model):
+    """Resultado de un alta hecha por /api/v1/ (alumno, reserva, reprogramación,
+    renovación), por negocio y clave de idempotencia. Se graba en la MISMA
+    transacción que el alta: si el alta falla, no queda. Un reintento con la misma
+    clave y el mismo cuerpo recibe esta respuesta sin ejecutar nada de nuevo.
+    """
+
+    negocio = models.ForeignKey(Negocio, on_delete=models.CASCADE, related_name="solicitudes_idempotentes")
+    clave = models.CharField("clave de idempotencia", max_length=200)
+    cuerpo_hash = models.CharField("hash del cuerpo", max_length=64)
+    respuesta_json = models.JSONField("respuesta", default=dict, blank=True)
+    estado_http = models.PositiveSmallIntegerField("estado HTTP", default=200)
+    automatica = models.BooleanField(
+        "clave automática", default=False,
+        help_text="El CRM no envió Idempotency-Key: la clave sale del contenido y solo vale unos minutos.",
+    )
+    creado_en = models.DateTimeField("creada el", auto_now_add=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "solicitud idempotente"
+        verbose_name_plural = "solicitudes idempotentes"
+        constraints = [models.UniqueConstraint(fields=["negocio", "clave"], name="idempotencia_unica_por_negocio")]
+
+    def __str__(self):
+        return f"{self.negocio} · {self.clave}"
+
+
 class Disciplina(models.Model):
     """Tipo de clase o servicio de un negocio (p. ej. Reformer, MAT), con su cupo por clase."""
 
